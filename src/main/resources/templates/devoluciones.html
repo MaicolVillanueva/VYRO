@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Devoluciones y Cambios')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('devoluciones')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Devoluciones y Cambios de Talla')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Devoluciones y Cambios</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntDevVisibles" th:text="${#lists.size(devoluciones)}">0</strong> registros
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarDev" placeholder="Buscar por código, venta, cliente o modelo..." oninput="filtrarDevoluciones()">
+                    </div>
+
+                    <button type="button" class="btn btn-primary btn-sm px-3" onclick="abrirModalOperacion('CAMBIO')">
+                        <i class="bi bi-arrow-left-right me-1"></i> + Cambio de Talla
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm px-3" onclick="abrirModalOperacion('DEVOLUCION')">
+                        <i class="bi bi-arrow-return-left me-1"></i> + Devolución
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs RESUMEN -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Cambios de talla / color</div>
+                                <div class="fs-4 fw-bold text-info" th:text="${totalCambios}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-25 text-info"
+                                 style="width: 44px; height: 44px; font-size: 1.2rem;">
+                                <i class="bi bi-arrow-left-right"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Devoluciones registradas</div>
+                                <div class="fs-4 fw-bold text-warning" th:text="${totalDevoluciones}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.2rem;">
+                                <i class="bi bi-arrow-return-left"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Pares gestionados</div>
+                                <div class="fs-4 fw-bold text-white" th:text="${totalPares + ' pares'}">0 pares</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-secondary bg-opacity-25 text-light"
+                                 style="width: 44px; height: 44px; font-size: 1.2rem;">
+                                <i class="bi bi-box-seam-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Monto devuelto / descontado</div>
+                                <div class="fs-4 fw-bold text-danger"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(totalMontoDevuelto, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-danger bg-opacity-25 text-danger"
+                                 style="width: 44px; height: 44px; font-size: 1.2rem;">
+                                <i class="bi bi-cash-coin"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CUERPO EN 2 COLUMNAS: FILTROS (IZQ) + TARJETAS HORIZONTALES (DER) -->
+            <div class="row g-4">
+                <!-- PANEL DE FILTROS IZQUIERDO -->
+                <div class="col-lg-3">
+                    <div class="sf-filter-panel">
+                        <div class="sf-filter-title">Tipo de Operación</div>
+                        <div class="sf-status-grid">
+                            <button type="button" class="sf-status-chip active" data-tipo="TODOS" onclick="seleccionarTipoDev(this)">
+                                <span>Todos</span>
+                                <span class="sf-chip-count" id="dv-TODOS">0</span>
+                            </button>
+                            <button type="button" class="sf-status-chip" data-tipo="CAMBIO" onclick="seleccionarTipoDev(this)">
+                                <span>Cambios</span>
+                                <span class="sf-chip-count" id="dv-CAMBIO">0</span>
+                            </button>
+                            <button type="button" class="sf-status-chip" data-tipo="DEVOLUCION" onclick="seleccionarTipoDev(this)">
+                                <span>Devoluciones</span>
+                                <span class="sf-chip-count" id="dv-DEVOLUCION">0</span>
+                            </button>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="sf-filter-title">Condición del Par</div>
+                            <select id="filtroCondicionDev" class="form-select form-select-sm" onchange="filtrarDevoluciones()">
+                                <option value="">Todas las condiciones</option>
+                                <option value="BUEN_ESTADO">Buen estado (reingresó a stock)</option>
+                                <option value="REPARABLE">Reparable (no reingresó)</option>
+                                <option value="DEFECTUOSO">Defectuoso (no reingresó)</option>
+                            </select>
+                        </div>
+
+                        <div class="p-3 rounded-3 mb-3 small text-secondary"
+                             style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.06);">
+                            <i class="bi bi-shield-check text-warning me-1"></i>
+                            Solo los pares recibidos en <strong class="text-light">Buen estado</strong> regresan automáticamente al stock vendible.
+                        </div>
+
+                        <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosDev()">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TARJETAS HORIZONTALES -->
+                <div class="col-lg-9">
+                    <div th:if="${#lists.isEmpty(devoluciones)}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-arrow-left-right fs-1 text-secondary d-block mb-2"></i>
+                            <div class="fw-semibold mb-1">Aún no hay devoluciones ni cambios registrados</div>
+                            <div class="small text-secondary mb-3">Registra aquí cambios de talla o devoluciones vinculados a tus ventas sin descuadrar tu stock.</div>
+                            <button type="button" class="btn btn-primary btn-sm me-2" onclick="abrirModalOperacion('CAMBIO')">
+                                + Cambio de Talla
+                            </button>
+                            <button type="button" class="btn btn-success btn-sm" onclick="abrirModalOperacion('DEVOLUCION')">
+                                + Devolución
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="sinResultadosDev" class="card d-none">
+                        <div class="card-body text-center text-secondary py-4">
+                            No se encontraron registros con esos filtros.
+                        </div>
+                    </div>
+
+                    <div id="listaDevoluciones" class="sf-stagger">
+                        <div th:each="dev : ${devoluciones}"
+                             th:with="primero=${!#lists.isEmpty(dev.detalles) ? dev.detalles[0] : null}"
+                             class="sf-order-card item-devolucion"
+                             th:attr="data-tipo=${dev.tipoOperacion},
+                                      data-cond=${primero != null ? primero.condicionProducto : ''}">
+
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <!-- IZQUIERDA: FOTO + INFO -->
+                                <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                    <div class="sf-order-thumb-box"
+                                         th:classappend="${primero == null or primero.variante.imagenEfectiva == null ? 'sf-order-thumb-empty' : ''}">
+                                        <img th:if="${primero != null and primero.variante.imagenEfectiva != null}"
+                                             th:src="${primero.variante.imagenEfectiva}"
+                                             th:alt="${primero.variante.modelo.nombre}"
+                                             class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                        <i th:if="${primero == null or primero.variante.imagenEfectiva == null}"
+                                           class="bi bi-arrow-left-right"></i>
+                                    </div>
+
+                                    <div>
+                                        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                            <span class="fw-bold text-warning" th:text="${dev.codigo}">DEV-0001</span>
+                                            <span class="fw-bold fs-6 text-white" th:text="${dev.venta.cliente.nombreRazonSocial}"></span>
+                                            <span class="badge"
+                                                  th:classappend="${dev.tipoOperacion == 'CAMBIO' ? 'bg-info bg-opacity-25 text-info' : 'bg-warning bg-opacity-25 text-warning'}"
+                                                  th:text="${dev.tipoOperacion == 'CAMBIO' ? 'Cambio de talla/color' : 'Devolución'}"></span>
+                                        </div>
+
+                                        <div class="d-flex align-items-center flex-wrap gap-2 small text-secondary">
+                                            <span>Venta: <strong class="text-light" th:text="${dev.venta.codigo}"></strong></span>
+                                            <span>•</span>
+                                            <span><i class="bi bi-calendar3 me-1"></i><span th:text="${#temporals.format(dev.fecha, 'dd/MM/yyyy HH:mm')}"></span></span>
+                                            <span>•</span>
+                                            <span th:text="${dev.totalPares + ' par(es)'}"></span>
+                                        </div>
+
+                                        <div th:if="${primero != null}" class="small mt-1 d-flex flex-wrap align-items-center gap-2">
+                                            <span class="text-light">
+                                                <strong th:text="${primero.cantidad + 'x '}"></strong>
+                                                <span th:text="${primero.variante.modelo.nombre + ' T' + primero.variante.talla.nombre + ' ' + primero.variante.color.nombre}"></span>
+                                            </span>
+
+                                            <span th:if="${primero.varianteCambio != null}" class="text-info fw-semibold">
+                                                <i class="bi bi-arrow-right mx-1"></i>
+                                                <span th:text="${primero.varianteCambio.modelo.nombre + ' T' + primero.varianteCambio.talla.nombre + ' ' + primero.varianteCambio.color.nombre}"></span>
+                                            </span>
+
+                                            <span class="badge"
+                                                  th:classappend="${primero.condicionProducto == 'BUEN_ESTADO' ? 'bg-success bg-opacity-25 text-success' :
+                                                                  (primero.condicionProducto == 'REPARABLE' ? 'bg-warning bg-opacity-25 text-warning' : 'bg-danger bg-opacity-25 text-danger')}"
+                                                  th:text="${primero.condicionProducto == 'BUEN_ESTADO' ? 'Reingresó a stock' :
+                                                            (primero.condicionProducto == 'REPARABLE' ? 'Reparable (sin reingreso)' : 'Defectuoso (sin reingreso)')}"></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- DERECHA: MONTO Y DETALLE -->
+                                <div class="d-flex align-items-center gap-3">
+                                    <div class="text-end" style="min-width: 105px;">
+                                        <div class="sf-metric-label"
+                                             th:text="${dev.tipoOperacion == 'CAMBIO' ? 'Diferencia' : 'Monto Devuelto'}"></div>
+                                        <div class="sf-metric-value fs-6"
+                                             th:classappend="${dev.montoDevuelto > 0 ? 'text-danger' : 'text-secondary'}"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(dev.montoDevuelto, 1, 2)}"></div>
+                                    </div>
+
+                                    <button type="button" class="btn btn-outline-secondary btn-sm"
+                                            data-bs-toggle="collapse"
+                                            th:attr="data-bs-target=${'#detDev-' + dev.idDevolucion}"
+                                            title="Ver motivo y responsable">
+                                        <i class="bi bi-three-dots"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- DETALLE DESPLEGABLE -->
+                            <div class="collapse sf-order-details-collapse" th:id="${'detDev-' + dev.idDevolucion}">
+                                <div class="row g-2 small">
+                                    <div class="col-md-6">
+                                        <span class="text-secondary">Motivo:</span>
+                                        <strong class="text-light ms-1" th:text="${dev.motivo}"></strong>
+                                    </div>
+                                    <div class="col-md-6 text-md-end">
+                                        <span class="text-secondary">Registrado por:</span>
+                                        <strong class="text-warning ms-1" th:text="${dev.usuario.nombreUsuario}"></strong>
+                                    </div>
+                                    <div class="col-12 text-secondary" th:if="${dev.observacion != null and !#strings.isEmpty(dev.observacion)}">
+                                        <i class="bi bi-chat-left-text me-1 text-warning"></i>
+                                        <span th:text="${dev.observacion}"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL: REGISTRAR DEVOLUCIÓN O CAMBIO -->
+<div class="modal fade" id="modalDevolucion" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(245,158,11,0.3); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold" id="tituloModalDev">
+                    <i class="bi bi-arrow-left-right text-warning me-2"></i>Registrar Devolución o Cambio
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+
+            <form th:action="@{/devoluciones/registrar}" method="post">
+                <div class="modal-body">
+                    <div th:if="${#lists.isEmpty(ventasDisponibles)}" class="alert alert-warning small">
+                        No hay ventas activas con pares disponibles para devolver o cambiar.
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small">Tipo de operación</label>
+                            <select name="tipoOperacion" id="devTipoOp" class="form-select form-select-sm" onchange="actualizarModoModal()">
+                                <option value="CAMBIO">Cambio de talla / color</option>
+                                <option value="DEVOLUCION">Devolución de producto</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small">Venta de origen</label>
+                            <select name="idVenta" id="devVenta" class="form-select form-select-sm" required onchange="cargarLineasVenta()">
+                                <option value="">-- Selecciona la venta --</option>
+                                <option th:each="vta : ${ventasDisponibles}" th:value="${vta.idVenta}"
+                                        th:text="${vta.codigo + ' | ' + vta.cliente + ' (' + vta.fecha + ' | S/ ' + #numbers.formatDecimal(vta.total, 1, 2) + ')'}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small">Zapatilla que devuelve el cliente</label>
+                            <select name="idVarianteDevuelta" id="devVariante" class="form-select form-select-sm" required onchange="actualizarLimiteCantidad()">
+                                <option value="">-- Selecciona una venta primero --</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">Pares</label>
+                            <input type="number" name="cantidad" id="devCantidad" min="1" value="1"
+                                   class="form-control form-control-sm" required oninput="actualizarResumenDev()">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Condición física recibida</label>
+                            <select name="condicionProducto" id="devCondicion" class="form-select form-select-sm" onchange="actualizarResumenDev()">
+                                <option value="BUEN_ESTADO">Buen estado (reingresa a stock)</option>
+                                <option value="REPARABLE">Reparable (no reingresa)</option>
+                                <option value="DEFECTUOSO">Defectuoso (no reingresa)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Bloque solo para CAMBIO -->
+                    <div id="bloqueCambio" class="p-3 rounded mb-3"
+                         style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.28);">
+                        <label class="form-label small text-info fw-semibold">
+                            <i class="bi bi-box-seam me-1"></i> Zapatilla de reemplazo que se lleva el cliente (descuenta stock)
+                        </label>
+                        <select name="idVarianteCambio" id="devVarianteCambio" class="form-select form-select-sm">
+                            <option value="">-- Selecciona talla/color con stock --</option>
+                            <option th:each="inv : ${inventarios}"
+                                    th:if="${inv.stockActual > 0}"
+                                    th:value="${inv.variante.idVariante}"
+                                    th:text="${inv.variante.codigoSku + ' | ' + inv.variante.modelo.nombre + ' T' + inv.variante.talla.nombre + ' ' + inv.variante.color.nombre + ' (Stock: ' + inv.stockActual + ')'}"></option>
+                        </select>
+                    </div>
+
+                    <!-- Bloque solo para DEVOLUCION -->
+                    <div id="bloqueDevolucion" class="p-3 rounded mb-3 d-none"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.28);">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="ajustarSaldoVenta" value="true" id="chkAjustarSaldo" checked>
+                                <label class="form-check-label small" for="chkAjustarSaldo">
+                                    Descontar importe del total / saldo pendiente de la venta
+                                </label>
+                            </div>
+                            <div class="small">
+                                Importe estimado: <strong class="text-warning fs-6" id="lblMontoDevuelto">S/ 0.00</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small">Motivo</label>
+                            <input type="text" name="motivo" id="devMotivo" class="form-control form-control-sm"
+                                   placeholder="Ej. Le quedó ajustada, cambió de 39 a 40" required maxlength="300">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small">Observación adicional (opcional)</label>
+                            <input type="text" name="observacion" class="form-control form-control-sm"
+                                   placeholder="Ej. Caja intacta, verificado en mostrador" maxlength="500">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4" th:disabled="${#lists.isEmpty(ventasDisponibles)}">
+                        Confirmar Registro
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    const ventasData = /*[[${ventasDisponibles}]]*/ [];
+    const ventaPreseleccionada = /*[[${ventaPreseleccionada}]]*/ null;
+    let tipoFiltroDev = 'TODOS';
+
+    function contarDevoluciones() {
+        const items = document.querySelectorAll('.item-devolucion');
+        const c = { TODOS: items.length, CAMBIO: 0, DEVOLUCION: 0 };
+        items.forEach(el => {
+            const t = el.getAttribute('data-tipo');
+            if (c[t] !== undefined) c[t]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('dv-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarTipoDev(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        tipoFiltroDev = btn.getAttribute('data-tipo');
+        filtrarDevoluciones();
+    }
+
+    function filtrarDevoluciones() {
+        const txt = (document.getElementById('buscarDev').value || '').trim().toLowerCase();
+        const cond = document.getElementById('filtroCondicionDev').value;
+        const items = document.querySelectorAll('.item-devolucion');
+        let visibles = 0;
+
+        items.forEach(el => {
+            const okTipo = (tipoFiltroDev === 'TODOS' || el.getAttribute('data-tipo') === tipoFiltroDev);
+            const okCond = (!cond || el.getAttribute('data-cond') === cond);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const show = okTipo && okCond && okTxt;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntDevVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosDev');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosDev() {
+        document.getElementById('buscarDev').value = '';
+        document.getElementById('filtroCondicionDev').value = '';
+        const btn = document.querySelector('.sf-status-chip[data-tipo="TODOS"]');
+        if (btn) seleccionarTipoDev(btn);
+    }
+
+    function abrirModalOperacion(tipo) {
+        document.getElementById('devTipoOp').value = tipo;
+        actualizarModoModal();
+        new bootstrap.Modal(document.getElementById('modalDevolucion')).show();
+    }
+
+    function actualizarModoModal() {
+        const esCambio = document.getElementById('devTipoOp').value === 'CAMBIO';
+        document.getElementById('bloqueCambio').classList.toggle('d-none', !esCambio);
+        document.getElementById('bloqueDevolucion').classList.toggle('d-none', esCambio);
+        document.getElementById('devVarianteCambio').required = esCambio;
+        document.getElementById('tituloModalDev').innerHTML = esCambio
+            ? '<i class="bi bi-arrow-left-right text-info me-2"></i>Registrar Cambio de Talla / Color'
+            : '<i class="bi bi-arrow-return-left text-warning me-2"></i>Registrar Devolución de Cliente';
+        actualizarResumenDev();
+    }
+
+    function cargarLineasVenta() {
+        const idVenta = parseInt(document.getElementById('devVenta').value || '0', 10);
+        const selVar = document.getElementById('devVariante');
+        selVar.innerHTML = '<option value="">-- Selecciona zapatilla --</option>';
+
+        const venta = ventasData.find(v => v.idVenta === idVenta);
+        if (!venta) {
+            actualizarResumenDev();
+            return;
+        }
+
+        venta.lineas.forEach(lin => {
+            const opt = document.createElement('option');
+            opt.value = lin.idVariante;
+            opt.setAttribute('data-max', lin.disponibleDevolver);
+            opt.setAttribute('data-precio', lin.precioUnitario);
+            opt.textContent = `${lin.sku} | ${lin.descripcion} (Disp: ${lin.disponibleDevolver} de ${lin.cantidadVendida} | S/ ${Number(lin.precioUnitario).toFixed(2)})`;
+            selVar.appendChild(opt);
+        });
+
+        if (venta.lineas.length === 1) {
+            selVar.selectedIndex = 1;
+            actualizarLimiteCantidad();
+        } else {
+            actualizarResumenDev();
+        }
+    }
+
+    function actualizarLimiteCantidad() {
+        const sel = document.getElementById('devVariante');
+        const opt = sel.options[sel.selectedIndex];
+        const max = parseInt(opt ? (opt.getAttribute('data-max') || '1') : '1', 10);
+        const inp = document.getElementById('devCantidad');
+        inp.max = max;
+        if (parseInt(inp.value || '1', 10) > max) inp.value = max;
+        actualizarResumenDev();
+    }
+
+    function actualizarResumenDev() {
+        const sel = document.getElementById('devVariante');
+        const opt = sel.options[sel.selectedIndex];
+        const precio = parseFloat(opt ? (opt.getAttribute('data-precio') || '0') : '0');
+        const cant = parseInt(document.getElementById('devCantidad').value || '0', 10);
+        document.getElementById('lblMontoDevuelto').textContent = 'S/ ' + (precio * cant).toFixed(2);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarDevoluciones();
+        actualizarModoModal();
+        if (ventaPreseleccionada) {
+            document.getElementById('devVenta').value = String(ventaPreseleccionada);
+            cargarLineasVenta();
+            new bootstrap.Modal(document.getElementById('modalDevolucion')).show();
+        }
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

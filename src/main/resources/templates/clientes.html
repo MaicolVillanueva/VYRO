@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Clientes')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('clientes')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Clientes y Ranking Comercial')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Clientes</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntCliVisibles" th:text="${#lists.size(clientes)}">0</strong> clientes
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarCliente" placeholder="Buscar por nombre, DNI/RUC, teléfono..." oninput="filtrarClientes()">
+                    </div>
+
+                    <button type="button" class="btn btn-success px-3 d-flex align-items-center gap-2"
+                            onclick="abrirModalNuevoCliente()">
+                        <i class="bi bi-person-plus-fill"></i> Nuevo Cliente
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs COMERCIALES DE CARTERA -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Clientes VIP y Frecuentes</div>
+                                <div class="fs-4 fw-bold text-warning" th:text="${totalVipFrecuente}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-star-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Clientes con saldo pendiente</div>
+                                <div class="fs-4 fw-bold"
+                                     th:classappend="${totalConDeuda > 0 ? 'text-danger' : 'text-success'}"
+                                     th:text="${totalConDeuda}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-danger bg-opacity-25 text-danger"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-wallet2"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Oportunidades de recompra</div>
+                                <div class="fs-4 fw-bold text-info" th:text="${totalRecompra}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-25 text-info"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-arrow-repeat"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneDirectorio" type="button">
+                        <i class="bi bi-people me-1"></i> Directorio de Clientes
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneRanking" type="button">
+                        <i class="bi bi-trophy me-1"></i> Ranking y Clasificación
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: DIRECTORIO CON FILTROS + TARJETAS -->
+                <div class="tab-pane fade show active" id="paneDirectorio">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="sf-filter-title">Segmento y Estado</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-filtro="TODOS" onclick="seleccionarFiltroCliente(this)">
+                                        <span>Todos</span>
+                                        <span class="sf-chip-count" id="cf-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="VIP_FREC" onclick="seleccionarFiltroCliente(this)">
+                                        <span>VIP / Frec.</span>
+                                        <span class="sf-chip-count" id="cf-VIP_FREC">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="CON_DEUDA" onclick="seleccionarFiltroCliente(this)">
+                                        <span>Con deuda</span>
+                                        <span class="sf-chip-count" id="cf-CON_DEUDA">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="RECOMPRA" onclick="seleccionarFiltroCliente(this)">
+                                        <span>Recompra</span>
+                                        <span class="sf-chip-count" id="cf-RECOMPRA">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="CON_CREDITO" onclick="seleccionarFiltroCliente(this)">
+                                        <span>Con crédito</span>
+                                        <span class="sf-chip-count" id="cf-CON_CREDITO">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="INACTIVO" onclick="seleccionarFiltroCliente(this)">
+                                        <span>Inactivos</span>
+                                        <span class="sf-chip-count" id="cf-INACTIVO">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Tipo de Documento</div>
+                                    <select id="filtroTipoDoc" class="form-select form-select-sm" onchange="filtrarClientes()">
+                                        <option value="">Todos los documentos</option>
+                                        <option value="DNI">DNI (Persona)</option>
+                                        <option value="RUC">RUC (Empresa / Mayorista)</option>
+                                        <option value="CE">CE / Otro</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Ordenar por</div>
+                                    <select id="ordenClientes" class="form-select form-select-sm" onchange="filtrarClientes()">
+                                        <option value="nombre">Nombre A-Z</option>
+                                        <option value="comprado_desc">Mayor volumen comprado</option>
+                                        <option value="deuda_desc">Mayor deuda pendiente</option>
+                                        <option value="credito_desc">Mayor límite de crédito</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Límite de Crédito (S/)</div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <input type="number" id="credMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarClientes()">
+                                        </div>
+                                        <div class="col-6">
+                                            <input type="number" id="credMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarClientes()">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosClientes()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE CLIENTES -->
+                        <div class="col-lg-9">
+                            <div th:if="${#lists.isEmpty(clientes)}" class="card">
+                                <div class="card-body text-center py-5">
+                                    <i class="bi bi-people fs-1 text-secondary d-block mb-2"></i>
+                                    <div class="fw-semibold mb-1">Aún no hay clientes registrados</div>
+                                    <div class="small text-secondary mb-3">Registra a tus mayoristas o compradores frecuentes para llevar su crédito y perfil comercial.</div>
+                                    <button type="button" class="btn btn-success btn-sm" onclick="abrirModalNuevoCliente()">
+                                        <i class="bi bi-person-plus-fill me-1"></i> Nuevo Cliente
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="sinResultadosCli" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No se encontraron clientes con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaTarjetasClientes" class="sf-stagger">
+                                <div th:each="cli : ${clientes}"
+                                     th:with="res=${resumenes[cli.idCliente]}"
+                                     class="sf-order-card item-cliente"
+                                     th:classappend="${!cli.estado ? 'opacity-50' : ''}"
+                                     th:attr="data-activo=${cli.estado},
+                                              data-doc=${cli.tipoDocumento},
+                                              data-cat=${res.categoria},
+                                              data-recompra=${res.oportunidadRecompra},
+                                              data-comprado=${res.totalComprado},
+                                              data-deuda=${res.deudaActual},
+                                              data-credito=${cli.limiteCredito != null ? cli.limiteCredito : 0},
+                                              data-nombre=${cli.nombreRazonSocial}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: AVATAR + NOMBRE + SEGMENTO + CONTACTO -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                            <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                                 style="width: 56px; height: 56px; border-radius: 14px; font-weight: 800; font-size: 1.25rem;"
+                                                 th:text="${cli.nombreRazonSocial != null and !#strings.isEmpty(cli.nombreRazonSocial) ? #strings.toUpperCase(#strings.substring(cli.nombreRazonSocial, 0, 1)) : 'C'}">C</div>
+
+                                            <div>
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <a th:href="@{/clientes/{id}/perfil(id=${cli.idCliente})}"
+                                                       class="fw-bold fs-6 text-white text-decoration-none"
+                                                       th:text="${cli.nombreRazonSocial}"></a>
+
+                                                    <span class="badge"
+                                                          th:classappend="${res.categoria == 'VIP' ? 'bg-warning bg-opacity-25 text-warning' :
+                                                                          (res.categoria == 'FRECUENTE' ? 'bg-success bg-opacity-25 text-success' :
+                                                                          (res.categoria == 'REGULAR' ? 'bg-info bg-opacity-25 text-info' : 'bg-secondary bg-opacity-25 text-light'))}"
+                                                          th:text="${res.categoria}"></span>
+
+                                                    <span th:if="${!cli.estado}" class="badge bg-secondary bg-opacity-25 text-secondary">Inactivo</span>
+                                                    <span th:if="${res.oportunidadRecompra and res.cantidadVentas > 0}"
+                                                          class="badge bg-info bg-opacity-25 text-info">
+                                                        <i class="bi bi-arrow-repeat me-1"></i>Recompra
+                                                    </span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                                    <span class="text-warning fw-semibold"
+                                                          th:text="${cli.tipoDocumento + ': ' + cli.numeroDocumento}"></span>
+
+                                                    <span class="text-secondary" th:if="${cli.telefono != null and !#strings.isEmpty(cli.telefono)}">
+                                                        <i class="bi bi-telephone me-1"></i><span th:text="${cli.telefono}"></span>
+                                                    </span>
+
+                                                    <span class="text-secondary" th:if="${res.totalPares > 0}">
+                                                        • <strong class="text-light" th:text="${res.totalPares + ' pares'}"></strong>
+                                                    </span>
+
+                                                    <span class="text-secondary" th:if="${res.frecuenciaDias != null}">
+                                                        • Cada <strong class="text-light" th:text="${res.frecuenciaDias + ' d'}"></strong>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: COMPRADO, DEUDA Y ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-4">
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Total Comprado</div>
+                                                <div class="sf-metric-value fs-6 text-success"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(res.totalComprado, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end" style="min-width: 95px;">
+                                                <div class="sf-metric-label">Saldo / Deuda</div>
+                                                <div class="sf-metric-value fs-6"
+                                                     th:classappend="${res.deudaActual > 0 ? 'text-danger' : 'text-secondary'}"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(res.deudaActual, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-2">
+                                                <a th:href="@{/clientes/{id}/perfil(id=${cli.idCliente})}"
+                                                   class="btn btn-primary btn-sm px-3" title="Abrir Perfil Comercial y Estado de Cuenta">
+                                                    <i class="bi bi-person-vcard me-1"></i> Perfil
+                                                </a>
+
+                                                <button type="button" class="btn btn-outline-info btn-sm"
+                                                        th:attr="data-id=${cli.idCliente},
+                                                                 data-tipo=${cli.tipoDocumento},
+                                                                 data-num=${cli.numeroDocumento},
+                                                                 data-nombre=${cli.nombreRazonSocial},
+                                                                 data-tel=${cli.telefono != null ? cli.telefono : ''},
+                                                                 data-correo=${cli.correo != null ? cli.correo : ''},
+                                                                 data-dir=${cli.direccion != null ? cli.direccion : ''},
+                                                                 data-limite=${cli.limiteCredito != null ? cli.limiteCredito : 0},
+                                                                 data-dias=${cli.diasCredito != null ? cli.diasCredito : 0}"
+                                                        onclick="abrirModalEditarCliente(this)" title="Editar datos del cliente">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+
+                                                <form th:action="@{/clientes/{id}/estado(id=${cli.idCliente})}" method="post" class="d-inline">
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm"
+                                                            th:title="${cli.estado ? 'Desactivar cliente' : 'Activar cliente'}">
+                                                        <i class="bi" th:classappend="${cli.estado ? 'bi-person-slash' : 'bi-person-check'}"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: RANKING Y CLASIFICACIÓN COMERCIAL -->
+                <div class="tab-pane fade" id="paneRanking">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span class="fw-semibold">
+                                <i class="bi bi-trophy-fill text-warning me-2"></i>Ranking de Clientes por Volumen de Compras
+                            </span>
+                            <span class="small text-secondary">
+                                VIP: ≥ S/ 5,000 o ≥ 60 pares • Frecuente: ≥ 3 compras o ≥ S/ 1,500
+                            </span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th class="text-center" style="width: 55px;">#</th>
+                                    <th>Cliente</th>
+                                    <th class="text-center">Categoría</th>
+                                    <th class="text-center">Ventas</th>
+                                    <th class="text-center">Pares</th>
+                                    <th class="text-end">Total Comprado</th>
+                                    <th class="text-end">Saldo Pendiente</th>
+                                    <th class="text-center">Frecuencia</th>
+                                    <th class="text-center">Última Compra</th>
+                                    <th class="text-end">Acción</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(rankingClientes)}">
+                                    <td colspan="10" class="text-center text-secondary py-4">Sin clientes registrados todavía.</td>
+                                </tr>
+                                <tr th:each="rk, rStat : ${rankingClientes}">
+                                    <td class="text-center">
+                                        <span class="badge"
+                                              th:classappend="${rStat.index == 0 ? 'bg-warning text-dark' : (rStat.index < 3 ? 'bg-warning bg-opacity-25 text-warning' : 'bg-secondary bg-opacity-25 text-secondary')}"
+                                              th:text="${rStat.index + 1}">1</span>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold text-white" th:text="${rk.cliente.nombreRazonSocial}"></div>
+                                        <div class="small text-secondary" th:text="${rk.cliente.tipoDocumento + ' ' + rk.cliente.numeroDocumento}"></div>
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="badge"
+                                              th:classappend="${rk.categoria == 'VIP' ? 'bg-warning bg-opacity-25 text-warning' :
+                                                              (rk.categoria == 'FRECUENTE' ? 'bg-success bg-opacity-25 text-success' :
+                                                              (rk.categoria == 'REGULAR' ? 'bg-info bg-opacity-25 text-info' : 'bg-secondary bg-opacity-25 text-light'))}"
+                                              th:text="${rk.categoria}"></span>
+                                    </td>
+                                    <td class="text-center small" th:text="${rk.cantidadVentas}">0</td>
+                                    <td class="text-center fw-semibold" th:text="${rk.totalPares}">0</td>
+                                    <td class="text-end fw-bold text-success"
+                                        th:text="${'S/ ' + #numbers.formatDecimal(rk.totalComprado, 1, 2)}"></td>
+                                    <td class="text-end fw-semibold"
+                                        th:classappend="${rk.deudaActual > 0 ? 'text-danger' : 'text-secondary'}"
+                                        th:text="${'S/ ' + #numbers.formatDecimal(rk.deudaActual, 1, 2)}"></td>
+                                    <td class="text-center small text-secondary"
+                                        th:text="${rk.frecuenciaDias != null ? 'Cada ' + rk.frecuenciaDias + ' d' : '—'}"></td>
+                                    <td class="text-center small">
+                                        <span th:if="${rk.ultimaCompra != null}"
+                                              th:classappend="${rk.sinCompraReciente ? 'text-warning fw-semibold' : 'text-secondary'}"
+                                              th:text="${#temporals.format(rk.ultimaCompra, 'dd/MM/yyyy')}"></span>
+                                        <span th:if="${rk.ultimaCompra == null}" class="text-secondary">Sin compras</span>
+                                    </td>
+                                    <td class="text-end">
+                                        <a th:href="@{/clientes/{id}/perfil(id=${rk.cliente.idCliente})}"
+                                           class="btn btn-outline-info btn-sm py-0 px-2">Ver Perfil</a>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL: CREAR / EDITAR CLIENTE -->
+<div class="modal fade" id="modalCliente" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold" id="tituloModalCliente">
+                    <i class="bi bi-person-plus-fill text-warning me-2"></i>Nuevo Cliente
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+
+            <form th:action="@{/clientes/guardar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idCliente" id="cliId" th:value="${clienteForm.idCliente}">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-5">
+                            <label class="form-label small">Tipo Documento</label>
+                            <select name="tipoDocumento" id="cliTipoDoc" class="form-select form-select-sm" required>
+                                <option value="DNI" th:selected="${clienteForm.tipoDocumento == 'DNI'}">DNI</option>
+                                <option value="RUC" th:selected="${clienteForm.tipoDocumento == 'RUC'}">RUC</option>
+                                <option value="CE" th:selected="${clienteForm.tipoDocumento == 'CE'}">CE / Otro</option>
+                            </select>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label small">Número de Documento</label>
+                            <input type="text" name="numeroDocumento" id="cliNumDoc" class="form-control form-control-sm"
+                                   th:value="${clienteForm.numeroDocumento}" required maxlength="20" placeholder="Ej. 20123456789">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Nombre completo o Razón Social</label>
+                        <input type="text" name="nombreRazonSocial" id="cliNombre" class="form-control form-control-sm"
+                               th:value="${clienteForm.nombreRazonSocial}" required maxlength="150" placeholder="Ej. Calzados San Martín S.A.C.">
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Teléfono / WhatsApp</label>
+                            <input type="text" name="telefono" id="cliTelefono" class="form-control form-control-sm"
+                                   th:value="${clienteForm.telefono}" maxlength="20" placeholder="999 888 777">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Correo electrónico</label>
+                            <input type="email" name="correo" id="cliCorreo" class="form-control form-control-sm"
+                                   th:value="${clienteForm.correo}" maxlength="150" placeholder="cliente@correo.com">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Dirección (opcional)</label>
+                        <input type="text" name="direccion" id="cliDireccion" class="form-control form-control-sm"
+                               th:value="${clienteForm.direccion}" maxlength="250" placeholder="Av. / Jr. / Galería / Puesto">
+                    </div>
+
+                    <div class="p-3 rounded" style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.08);">
+                        <div class="small fw-semibold text-warning mb-2">
+                            <i class="bi bi-credit-card-2-front me-1"></i> Condiciones de Crédito (0 = solo contado)
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small">Límite de crédito (S/)</label>
+                                <input type="number" step="0.01" min="0" name="limiteCredito" id="cliLimite"
+                                       class="form-control form-control-sm"
+                                       th:value="${clienteForm.limiteCredito != null ? clienteForm.limiteCredito : 0}" required>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small">Días de crédito</label>
+                                <input type="number" min="0" name="diasCredito" id="cliDias"
+                                       class="form-control form-control-sm"
+                                       th:value="${clienteForm.diasCredito != null ? clienteForm.diasCredito : 0}" required>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Cliente</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    let filtroEstadoCli = 'TODOS';
+    const abrirAutoEdicion = /*[[${clienteForm.idCliente != null}]]*/ false;
+
+    function contarClientes() {
+        const items = document.querySelectorAll('.item-cliente');
+        const c = { TODOS: items.length, VIP_FREC: 0, CON_DEUDA: 0, RECOMPRA: 0, CON_CREDITO: 0, INACTIVO: 0 };
+        items.forEach(el => {
+            const activo = el.getAttribute('data-activo') === 'true';
+            const cat = el.getAttribute('data-cat');
+            const deuda = parseFloat(el.getAttribute('data-deuda') || '0');
+            const cred = parseFloat(el.getAttribute('data-credito') || '0');
+            const recompra = el.getAttribute('data-recompra') === 'true';
+
+            if (!activo) c.INACTIVO++;
+            if (cat === 'VIP' || cat === 'FRECUENTE') c.VIP_FREC++;
+            if (deuda > 0) c.CON_DEUDA++;
+            if (recompra) c.RECOMPRA++;
+            if (cred > 0) c.CON_CREDITO++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('cf-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarFiltroCliente(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        filtroEstadoCli = btn.getAttribute('data-filtro');
+        filtrarClientes();
+    }
+
+    function filtrarClientes() {
+        const txt = (document.getElementById('buscarCliente').value || '').trim().toLowerCase();
+        const doc = document.getElementById('filtroTipoDoc').value;
+        const cMin = parseFloat(document.getElementById('credMin').value);
+        const cMax = parseFloat(document.getElementById('credMax').value);
+        const orden = document.getElementById('ordenClientes').value;
+
+        const cont = document.getElementById('listaTarjetasClientes');
+        const items = Array.from(cont.querySelectorAll('.item-cliente'));
+
+        items.sort((a, b) => {
+            const nA = (a.getAttribute('data-nombre') || '').toLowerCase();
+            const nB = (b.getAttribute('data-nombre') || '').toLowerCase();
+            const cA = parseFloat(a.getAttribute('data-credito') || '0');
+            const cB = parseFloat(b.getAttribute('data-credito') || '0');
+            const vA = parseFloat(a.getAttribute('data-comprado') || '0');
+            const vB = parseFloat(b.getAttribute('data-comprado') || '0');
+            const dA = parseFloat(a.getAttribute('data-deuda') || '0');
+            const dB = parseFloat(b.getAttribute('data-deuda') || '0');
+            if (orden === 'comprado_desc') return vB - vA;
+            if (orden === 'deuda_desc') return dB - dA;
+            if (orden === 'credito_desc') return cB - cA;
+            return nA.localeCompare(nB);
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const activo = el.getAttribute('data-activo') === 'true';
+            const tipoDoc = el.getAttribute('data-doc');
+            const cat = el.getAttribute('data-cat');
+            const deuda = parseFloat(el.getAttribute('data-deuda') || '0');
+            const cred = parseFloat(el.getAttribute('data-credito') || '0');
+            const recompra = el.getAttribute('data-recompra') === 'true';
+
+            let okEstado = true;
+            if (filtroEstadoCli === 'VIP_FREC') okEstado = (cat === 'VIP' || cat === 'FRECUENTE');
+            else if (filtroEstadoCli === 'CON_DEUDA') okEstado = deuda > 0;
+            else if (filtroEstadoCli === 'RECOMPRA') okEstado = recompra;
+            else if (filtroEstadoCli === 'CON_CREDITO') okEstado = cred > 0;
+            else if (filtroEstadoCli === 'INACTIVO') okEstado = !activo;
+
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const okDoc = (!doc || tipoDoc === doc);
+            const okMin = (isNaN(cMin) || cred >= cMin);
+            const okMax = (isNaN(cMax) || cred <= cMax);
+
+            const show = okEstado && okTxt && okDoc && okMin && okMax;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntCliVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosCli');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosClientes() {
+        document.getElementById('buscarCliente').value = '';
+        document.getElementById('filtroTipoDoc').value = '';
+        document.getElementById('credMin').value = '';
+        document.getElementById('credMax').value = '';
+        document.getElementById('ordenClientes').value = 'nombre';
+        const btnTodos = document.querySelector('.sf-status-chip[data-filtro="TODOS"]');
+        if (btnTodos) seleccionarFiltroCliente(btnTodos);
+    }
+
+    function abrirModalNuevoCliente() {
+        document.getElementById('tituloModalCliente').innerHTML = '<i class="bi bi-person-plus-fill text-warning me-2"></i>Nuevo Cliente';
+        document.getElementById('cliId').value = '';
+        document.getElementById('cliTipoDoc').value = 'DNI';
+        document.getElementById('cliNumDoc').value = '';
+        document.getElementById('cliNombre').value = '';
+        document.getElementById('cliTelefono').value = '';
+        document.getElementById('cliCorreo').value = '';
+        document.getElementById('cliDireccion').value = '';
+        document.getElementById('cliLimite').value = '0';
+        document.getElementById('cliDias').value = '0';
+        new bootstrap.Modal(document.getElementById('modalCliente')).show();
+    }
+
+    function abrirModalEditarCliente(btn) {
+        document.getElementById('tituloModalCliente').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Cliente';
+        document.getElementById('cliId').value = btn.getAttribute('data-id');
+        document.getElementById('cliTipoDoc').value = btn.getAttribute('data-tipo');
+        document.getElementById('cliNumDoc').value = btn.getAttribute('data-num');
+        document.getElementById('cliNombre').value = btn.getAttribute('data-nombre');
+        document.getElementById('cliTelefono').value = btn.getAttribute('data-tel');
+        document.getElementById('cliCorreo').value = btn.getAttribute('data-correo');
+        document.getElementById('cliDireccion').value = btn.getAttribute('data-dir');
+        document.getElementById('cliLimite').value = btn.getAttribute('data-limite');
+        document.getElementById('cliDias').value = btn.getAttribute('data-dias');
+        new bootstrap.Modal(document.getElementById('modalCliente')).show();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarClientes();
+        if (abrirAutoEdicion) {
+            document.getElementById('tituloModalCliente').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Cliente';
+            new bootstrap.Modal(document.getElementById('modalCliente')).show();
+        }
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

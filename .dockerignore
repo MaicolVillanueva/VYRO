@@ -1,0 +1,14 @@
+.git
+.gitignore
+.github
+.vscode
+.idea
+target
+uploads
+*.log
+*.tmp
+*.rar
+*.zip
+db_*.sql
+.env
+.env.*

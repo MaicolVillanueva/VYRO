@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Asistente VYRO')}"></head>
+<body>
+<style>
+    .sf-ai-prompt-btn {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        width: 100%;
+        padding: 0.65rem 0.8rem;
+        border-radius: 11px;
+        background: #0D0F12;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #E5E7EB;
+        text-align: left;
+        transition: all 0.16s ease;
+        cursor: pointer;
+    }
+    .sf-ai-prompt-btn:hover {
+        border-color: rgba(245, 158, 11, 0.55);
+        background: rgba(245, 158, 11, 0.07);
+        transform: translateY(-1px);
+        color: #FFFFFF;
+    }
+    .sf-ai-prompt-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex-shrink: 0;
+    }
+    .sf-chat-shell {
+        height: 600px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+    .sf-chat-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 1.25rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        background: radial-gradient(circle at top right, rgba(245, 158, 11, 0.05), transparent 45%);
+    }
+    .sf-chat-body::-webkit-scrollbar {
+        width: 6px;
+    }
+    .sf-chat-body::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.14);
+        border-radius: 99px;
+    }
+    .sf-msg-row {
+        display: flex;
+        gap: 0.7rem;
+        max-width: 88%;
+        animation: sfFadeUp 0.2s ease both;
+    }
+    .sf-msg-row.sf-msg-user {
+        align-self: flex-end;
+        flex-direction: row-reverse;
+    }
+    .sf-msg-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex-shrink: 0;
+        margin-top: 2px;
+    }
+    .sf-msg-avatar-ai {
+        background: linear-gradient(135deg, #F59E0B, #D97706);
+        color: #0B0D10;
+        box-shadow: 0 4px 12px rgba(245, 158, 11, 0.28);
+    }
+    .sf-msg-avatar-user {
+        background: #1D2129;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: #F8FAFC;
+        font-weight: 700;
+        font-size: 0.8rem;
+    }
+    .sf-bubble-ai {
+        background: #0D0F12;
+        border: 1px solid rgba(245, 158, 11, 0.28);
+        border-left: 3px solid #F59E0B;
+        border-radius: 4px 14px 14px 14px;
+        padding: 0.9rem 1.05rem;
+        white-space: pre-line;
+        line-height: 1.5;
+    }
+    .sf-bubble-user {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(217, 119, 6, 0.16));
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        border-radius: 14px 4px 14px 14px;
+        padding: 0.75rem 1rem;
+        color: #F8FAFC;
+    }
+    .sf-chip-sug {
+        background: #0D0F12;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #D1D5DB;
+        font-size: 0.74rem;
+        padding: 0.24rem 0.65rem;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+    }
+    .sf-chip-sug:hover {
+        border-color: #F59E0B;
+        color: #FCD34D;
+    }
+    .sf-typing-dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #F59E0B;
+        margin-right: 4px;
+        animation: sfPulseDot 1.1s infinite ease-in-out;
+    }
+    .sf-typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .sf-typing-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes sfPulseDot {
+        0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+        40% { opacity: 1; transform: scale(1.1); }
+    }
+    @media (max-width: 991.98px) {
+        .sf-chat-shell { height: 520px; }
+        .sf-msg-row { max-width: 96%; }
+    }
+</style>
+
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('asistente')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Asistente Inteligente VYRO')}"></header>
+
+        <main class="sf-content">
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <h4 class="mb-0 fw-bold">Asistente IA</h4>
+                    <span class="sf-total-pill">
+                        <i class="bi bi-circle-fill text-success me-1" style="font-size: 0.5rem;"></i>
+                        Conectado a tus datos en vivo
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-info btn-sm px-3" onclick="enviarRapida('Dame un resumen general del taller')">
+                        <i class="bi bi-arrow-clockwise me-1"></i> Actualizar resumen
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-3" onclick="limpiarChat()">
+                        <i class="bi bi-trash3 me-1"></i> Limpiar chat
+                    </button>
+                </div>
+            </div>
+
+            <!-- CUERPO EN 2 COLUMNAS: CONSULTAS RÁPIDAS (IZQ) + CHAT (DER) -->
+            <div class="row g-4">
+                <!-- PANEL IZQUIERDO: CONSULTAS RÁPIDAS -->
+                <div class="col-lg-4">
+                    <div class="sf-filter-panel">
+                        <div class="sf-filter-title">General y Metas</div>
+                        <div class="d-flex flex-column gap-2 mb-3">
+                            <button type="button" class="sf-ai-prompt-btn" onclick="enviarRapida('Dame un resumen general del taller')">
+                                <div class="sf-ai-prompt-icon bg-warning bg-opacity-25 text-warning">
+                                    <i class="bi bi-speedometer2"></i>
+                                </div>
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">Resumen general del taller</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Ventas, cobros, pagos y alertas</div>
+                                </div>
+                            </button>
+
+                            <button type="button" class="sf-ai-prompt-btn" onclick="enviarRapida('¿Cómo voy con mi meta del mes?')">
+                                <div class="sf-ai-prompt-icon bg-success bg-opacity-25 text-success">
+                                    <i class="bi bi-bullseye"></i>
+                                </div>
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">Avance de mi meta mensual</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Porcentaje y ritmo diario necesario</div>
+                                </div>
+                            </button>
+                        </div>
+
+                        <div class="sf-filter-title">Ventas y Cobranzas</div>
+                        <div class="d-flex flex-column gap-2 mb-3">
+                            <button type="button" class="sf-ai-prompt-btn" onclick="enviarRapida('¿Quiénes me deben dinero en cobranzas?')">
+                                <div class="sf-ai-prompt-icon bg-danger bg-opacity-25 text-danger">
+                                    <i class="bi bi-wallet2"></i>
+                                </div>
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">¿Quiénes me deben dinero?</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Deudas activas y facturas vencidas</div>
+                                </div>
+                            </button>
+
+                            <button type="button" class="sf-ai-prompt-btn" onclick="enviarRapida('¿Qué zapatillas tienen stock bajo?')">
+                                <div class="sf-ai-prompt-icon bg-info bg-opacity-25 text-info">
+                                    <i class="bi bi-box-seam-fill"></i>
+                                </div>
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">Ventas y stock de zapatillas</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Modelo más vendido y tallas bajas</div>
+                                </div>
+                            </button>
+                        </div>
+
+                        <div class="sf-filter-title">Taller y Personal</div>
+                        <div class="d-flex flex-column gap-2 mb-3">
+                            <button type="button" class="sf-ai-prompt-btn" onclick="enviarRapida('¿Qué materiales necesito comprar?')">
+                                <div class="sf-ai-prompt-icon bg-warning bg-opacity-25 text-warning">
+                                    <i class="bi bi-layers-fill"></i>
+                                </div>
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">¿Qué materiales faltan comprar?</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Insumos en stock mínimo o crítico</div>
+                                </div>
+                            </button>
+
+                            <button type="button" class="sf-ai-prompt-btn" onclick="enviarRapida('¿Cómo va la producción y los lotes?')">
+                                <div class="sf-ai-prompt-icon bg-primary bg-opacity-25 text-info">
+                                    <i class="bi bi-gear-wide-connected"></i>
+                                </div>
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">Estado de producción y lotes</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Etapas en curso y calidad pendiente</div>
+                                </div>
+                            </button>
+
+                            <button type="button" class="sf-ai-prompt-btn" onclick="enviarRapida('¿Cuánto debo pagar a los trabajadores?')">
+                                <div class="sf-ai-prompt-icon bg-secondary bg-opacity-25 text-light">
+                                    <i class="bi bi-cash-stack"></i>
+                                </div>
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">Pagos y destajo del personal</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Liquidaciones, destajo y adelantos</div>
+                                </div>
+                            </button>
+                        </div>
+
+                        <div class="p-3 rounded-3 small text-secondary"
+                             style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.06);">
+                            <i class="bi bi-shield-check text-warning me-1"></i>
+                            <strong class="text-light">Modo solo lectura:</strong> El asistente consulta tus cifras reales sin modificar ni borrar registros.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PANEL DERECHO: VENTANA DE CHAT -->
+                <div class="col-lg-8">
+                    <div class="card sf-chat-shell">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="sf-msg-avatar sf-msg-avatar-ai" style="width: 30px; height: 30px; margin-top: 0;">
+                                    <i class="bi bi-robot"></i>
+                                </div>
+                                <div>
+                                    <div class="fw-bold lh-1">VYRO</div>
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Consultas instantáneas en lenguaje natural</div>
+                                </div>
+                            </div>
+                            <span class="badge bg-success bg-opacity-25 text-success">
+                                <i class="bi bi-database-check me-1"></i> Datos en tiempo real
+                            </span>
+                        </div>
+
+                        <!-- MENSAJES -->
+                        <div id="chatMensajes" class="sf-chat-body">
+                            <div class="sf-msg-row" id="mensajeInicialAi">
+                                <div class="sf-msg-avatar sf-msg-avatar-ai">
+                                    <i class="bi bi-robot"></i>
+                                </div>
+                                <div class="sf-bubble-ai">
+                                    <div class="d-flex justify-content-between align-items-center gap-3 mb-1">
+                                        <span class="small fw-bold text-warning">VYRO</span>
+                                        <span class="text-secondary" style="font-size: 0.7rem;">Resumen inicial</span>
+                                    </div>
+                                    <div class="small text-light" th:text="${resumenInicial.texto}"></div>
+                                    <div class="mt-2 pt-2 border-top border-secondary border-opacity-25"
+                                         th:if="${resumenInicial.urlAccion != null}">
+                                        <a th:href="@{${resumenInicial.urlAccion}}" class="btn btn-outline-info btn-sm py-0 px-2"
+                                           th:text="${resumenInicial.textoAccion + ' →'}"></a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- PIE: SUGERENCIAS + INPUT -->
+                        <div class="card-footer border-top border-secondary border-opacity-25 p-3" style="background: rgba(13, 15, 18, 0.75);">
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                <button type="button" class="sf-chip-sug" onclick="enviarRapida('¿Cuánto me deben?')">¿Cuánto me deben?</button>
+                                <button type="button" class="sf-chip-sug" onclick="enviarRapida('¿Qué modelo se vende más?')">Modelo más vendido</button>
+                                <button type="button" class="sf-chip-sug" onclick="enviarRapida('¿Qué material está crítico?')">Insumos críticos</button>
+                                <button type="button" class="sf-chip-sug" onclick="enviarRapida('¿Cómo va la producción?')">Lotes en taller</button>
+                            </div>
+
+                            <form id="formChat" class="d-flex gap-2" onsubmit="enviarPregunta(event)">
+                                <input th:if="${_csrf != null}" type="hidden" id="csrfToken"
+                                       th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+                                <input type="text" id="inpPregunta" class="form-control"
+                                       placeholder="Escribe tu pregunta... Ej. ¿Cuánto vendimos este mes? o ¿Quiénes tienen deuda?"
+                                       required autocomplete="off">
+                                <button type="submit" id="btnEnviarChat" class="btn btn-primary px-4 d-flex align-items-center gap-2">
+                                    <span>Enviar</span>
+                                    <i class="bi bi-send-fill"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    const chatBox = document.getElementById('chatMensajes');
+    const inpPregunta = document.getElementById('inpPregunta');
+    const btnEnviar = document.getElementById('btnEnviarChat');
+    const csrfInput = document.getElementById('csrfToken');
+    const inicialUsuario = /*[[${usuarioActual != null and !#strings.isEmpty(usuarioActual) ? #strings.toUpperCase(#strings.substring(usuarioActual, 0, 1)) : 'A'}]]*/ 'A';
+    const htmlInicialGuardado = chatBox.innerHTML;
+
+    function horaActual() {
+        return new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function agregarBurbujaUsuario(texto) {
+        const row = document.createElement('div');
+        row.className = 'sf-msg-row sf-msg-user';
+
+        const avatar = document.createElement('div');
+        avatar.className = 'sf-msg-avatar sf-msg-avatar-user';
+        avatar.textContent = inicialUsuario;
+
+        const bubble = document.createElement('div');
+        bubble.className = 'sf-bubble-user';
+
+        const meta = document.createElement('div');
+        meta.className = 'd-flex justify-content-between align-items-center gap-3 mb-1';
+        meta.innerHTML = `<span class="small fw-bold text-warning">Tú</span><span class="text-secondary" style="font-size: 0.7rem;">${horaActual()}</span>`;
+
+        const cuerpo = document.createElement('div');
+        cuerpo.className = 'small';
+        cuerpo.textContent = texto;
+
+        bubble.appendChild(meta);
+        bubble.appendChild(cuerpo);
+        row.appendChild(avatar);
+        row.appendChild(bubble);
+        chatBox.appendChild(row);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function agregarIndicadorEscribiendo() {
+        const row = document.createElement('div');
+        row.className = 'sf-msg-row';
+        row.id = 'sfTypingRow';
+        row.innerHTML = `
+            <div class="sf-msg-avatar sf-msg-avatar-ai"><i class="bi bi-robot"></i></div>
+            <div class="sf-bubble-ai py-2 px-3">
+                <div class="small text-secondary d-flex align-items-center">
+                    <span class="sf-typing-dot"></span>
+                    <span class="sf-typing-dot"></span>
+                    <span class="sf-typing-dot"></span>
+                    <span class="ms-2">Consultando datos del taller...</span>
+                </div>
+            </div>
+        `;
+        chatBox.appendChild(row);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function quitarIndicadorEscribiendo() {
+        const row = document.getElementById('sfTypingRow');
+        if (row) row.remove();
+    }
+
+    function agregarBurbujaAi(data) {
+        const row = document.createElement('div');
+        row.className = 'sf-msg-row';
+
+        const avatar = document.createElement('div');
+        avatar.className = 'sf-msg-avatar sf-msg-avatar-ai';
+        avatar.innerHTML = '<i class="bi bi-robot"></i>';
+
+        const bubble = document.createElement('div');
+        bubble.className = 'sf-bubble-ai';
+
+        const meta = document.createElement('div');
+        meta.className = 'd-flex justify-content-between align-items-center gap-3 mb-1';
+        meta.innerHTML = `<span class="small fw-bold text-warning">VYRO</span><span class="text-secondary" style="font-size: 0.7rem;">${horaActual()}</span>`;
+
+        const cuerpo = document.createElement('div');
+        cuerpo.className = 'small text-light';
+        cuerpo.textContent = data.texto || 'Sin respuesta.';
+
+        bubble.appendChild(meta);
+        bubble.appendChild(cuerpo);
+
+        if (data.urlAccion && data.textoAccion) {
+            const contBtn = document.createElement('div');
+            contBtn.className = 'mt-2 pt-2 border-top border-secondary border-opacity-25';
+            const link = document.createElement('a');
+            link.href = data.urlAccion;
+            link.className = 'btn btn-outline-info btn-sm py-0 px-2';
+            link.textContent = data.textoAccion + ' →';
+            contBtn.appendChild(link);
+            bubble.appendChild(contBtn);
+        }
+
+        row.appendChild(avatar);
+        row.appendChild(bubble);
+        chatBox.appendChild(row);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    async function enviarPregunta(e) {
+        e.preventDefault();
+        const texto = inpPregunta.value.trim();
+        if (!texto) return;
+
+        agregarBurbujaUsuario(texto);
+        inpPregunta.value = '';
+        inpPregunta.disabled = true;
+        btnEnviar.disabled = true;
+        agregarIndicadorEscribiendo();
+
+        const formData = new URLSearchParams();
+        formData.append('pregunta', texto);
+        if (csrfInput && csrfInput.name) {
+            formData.append(csrfInput.name, csrfInput.value);
+        }
+
+        try {
+            const resp = await fetch('/asistente/preguntar', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: formData.toString()
+            });
+            const data = await resp.json();
+            quitarIndicadorEscribiendo();
+            agregarBurbujaAi(data);
+        } catch (err) {
+            quitarIndicadorEscribiendo();
+            agregarBurbujaAi({ texto: 'Hubo un problema al consultar los datos. Intenta nuevamente.' });
+        } finally {
+            inpPregunta.disabled = false;
+            btnEnviar.disabled = false;
+            inpPregunta.focus();
+        }
+    }
+
+    function enviarRapida(texto) {
+        inpPregunta.value = texto;
+        document.getElementById('formChat').requestSubmit();
+    }
+
+    function limpiarChat() {
+        chatBox.innerHTML = htmlInicialGuardado;
+        inpPregunta.focus();
+    }
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Perfil Comercial del Cliente')}"></head>
+<body>
+<style>
+    .sf-pref-row {
+        padding: 0.55rem 0.75rem;
+        border-radius: 10px;
+        background: rgba(13, 15, 18, 0.65);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    @media print {
+        .sf-sidebar, .sf-topbar, .no-print, .nav-pills { display: none !important; }
+        .sf-main { margin-left: 0 !important; width: 100% !important; }
+        .sf-content { padding: 0 !important; max-width: 100% !important; }
+        body { background: #ffffff !important; color: #111827 !important; }
+        .card, .sf-order-card, .sf-pref-row {
+            background: #ffffff !important;
+            color: #111827 !important;
+            border: 1px solid #d1d5db !important;
+            box-shadow: none !important;
+            break-inside: avoid;
+        }
+        .text-white, .text-light { color: #111827 !important; }
+        .text-secondary { color: #4b5563 !important; }
+        #paneVentasCli, #panePagosCli { display: block !important; opacity: 1 !important; margin-bottom: 1rem; }
+    }
+</style>
+
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('clientes')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Perfil Comercial y Estado de Cuenta')}"></header>
+
+        <main class="sf-content" th:with="cli=${perfil.cliente}, res=${perfil.resumen}">
+
+            <!-- BARRA SUPERIOR DE NAVEGACIÓN -->
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+                <a th:href="@{/clientes}" class="btn btn-outline-secondary btn-sm px-3">
+                    <i class="bi bi-arrow-left me-1"></i> Volver a Clientes
+                </a>
+                <div class="d-flex flex-wrap gap-2">
+                    <a th:href="@{/clientes(editar=${cli.idCliente})}" class="btn btn-outline-info btn-sm px-3">
+                        <i class="bi bi-pencil-square me-1"></i> Editar Cliente
+                    </a>
+                    <a th:if="${res.deudaActual > 0}"
+                       th:href="@{/cobranzas(clienteId=${cli.idCliente})}"
+                       class="btn btn-success btn-sm px-3">
+                        <i class="bi bi-wallet2 me-1"></i> Registrar Abono
+                    </a>
+                    <a th:href="@{/pedidos}" class="btn btn-primary btn-sm px-3">
+                        <i class="bi bi-plus-lg me-1"></i> Nuevo Pedido
+                    </a>
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-3" onclick="window.print()">
+                        <i class="bi bi-printer me-1"></i> Imprimir Estado de Cuenta
+                    </button>
+                </div>
+            </div>
+
+            <!-- CABECERA DEL PERFIL DEL CLIENTE -->
+            <div class="sf-order-card mb-4">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="sf-order-thumb-box sf-order-thumb-empty"
+                             style="width: 66px; height: 66px; border-radius: 16px; font-weight: 800; font-size: 1.55rem;"
+                             th:text="${cli.nombreRazonSocial != null and !#strings.isEmpty(cli.nombreRazonSocial) ? #strings.toUpperCase(#strings.substring(cli.nombreRazonSocial, 0, 1)) : 'C'}">C</div>
+
+                        <div>
+                            <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                <h4 class="mb-0 fw-bold text-white" th:text="${cli.nombreRazonSocial}">Cliente</h4>
+                                <span class="badge px-2 py-1"
+                                      th:classappend="${res.categoria == 'VIP' ? 'bg-warning bg-opacity-25 text-warning' :
+                                                      (res.categoria == 'FRECUENTE' ? 'bg-success bg-opacity-25 text-success' :
+                                                      (res.categoria == 'REGULAR' ? 'bg-info bg-opacity-25 text-info' : 'bg-secondary bg-opacity-25 text-light'))}"
+                                      th:text="${'Cliente ' + res.categoria}"></span>
+                                <span th:if="${cli.estado}" class="badge bg-success bg-opacity-25 text-success">Activo</span>
+                                <span th:unless="${cli.estado}" class="badge bg-secondary bg-opacity-25 text-secondary">Inactivo</span>
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-3 small text-secondary">
+                                <span class="text-warning fw-semibold" th:text="${cli.tipoDocumento + ': ' + cli.numeroDocumento}"></span>
+                                <span th:if="${cli.telefono != null and !#strings.isEmpty(cli.telefono)}">
+                                    <i class="bi bi-telephone me-1"></i><span th:text="${cli.telefono}"></span>
+                                </span>
+                                <span th:if="${cli.correo != null and !#strings.isEmpty(cli.correo)}">
+                                    <i class="bi bi-envelope me-1"></i><span th:text="${cli.correo}"></span>
+                                </span>
+                                <span th:if="${cli.direccion != null and !#strings.isEmpty(cli.direccion)}">
+                                    <i class="bi bi-geo-alt me-1"></i><span th:text="${cli.direccion}"></span>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="text-md-end small text-secondary">
+                        <div>Cliente desde <strong class="text-light" th:text="${#temporals.format(cli.fechaRegistro, 'dd/MM/yyyy')}"></strong></div>
+                        <div>Plazo pactado:
+                            <strong class="text-warning" th:text="${cli.diasCredito > 0 ? cli.diasCredito + ' días de crédito' : 'Solo contado'}"></strong>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Recomendación comercial automática -->
+                <div class="mt-3 pt-3 border-top border-secondary border-opacity-25 d-flex align-items-center gap-2 small">
+                    <i class="bi bi-stars text-warning fs-5"></i>
+                    <div>
+                        <strong class="text-warning">Lectura comercial:</strong>
+                        <span class="text-light ms-1" th:text="${perfil.recomendacionComercial}"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4 KPIs COMERCIALES Y FINANCIEROS -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body">
+                            <div class="small text-secondary mb-1">Total Comprado</div>
+                            <div class="fs-4 fw-bold text-success"
+                                 th:text="${'S/ ' + #numbers.formatDecimal(res.totalComprado, 1, 2)}">S/ 0.00</div>
+                            <div class="small text-secondary mt-1">
+                                <strong class="text-light" th:text="${res.totalPares + ' pares'}"></strong> en
+                                <span th:text="${res.cantidadVentas + ' venta(s)'}"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body">
+                            <div class="small text-secondary mb-1">Ticket y Frecuencia</div>
+                            <div class="fs-4 fw-bold text-white"
+                                 th:text="${'S/ ' + #numbers.formatDecimal(perfil.ticketPromedio, 1, 2)}">S/ 0.00</div>
+                            <div class="small text-secondary mt-1">
+                                <span th:text="${'Prom. ' + perfil.promedioParesPorVenta + ' pares/compra'}"></span>
+                                <span th:if="${res.frecuenciaDias != null}" class="text-warning"
+                                      th:text="${' • Cada ' + res.frecuenciaDias + ' d'}"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body">
+                            <div class="small text-secondary mb-1">Saldo Pendiente</div>
+                            <div class="fs-4 fw-bold"
+                                 th:classappend="${res.deudaActual > 0 ? 'text-danger' : 'text-success'}"
+                                 th:text="${'S/ ' + #numbers.formatDecimal(res.deudaActual, 1, 2)}">S/ 0.00</div>
+                            <div class="small mt-1">
+                                <span th:if="${res.deudaVencida > 0}" class="text-danger fw-semibold"
+                                      th:text="${'Vencido: S/ ' + #numbers.formatDecimal(res.deudaVencida, 1, 2)}"></span>
+                                <span th:if="${res.deudaVencida == 0}" class="text-secondary"
+                                      th:text="${'Pagado: S/ ' + #numbers.formatDecimal(res.totalPagado, 1, 2)}"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small text-secondary">Crédito Disponible</span>
+                                <span class="small fw-semibold text-warning"
+                                      th:if="${cli.limiteCredito > 0}"
+                                      th:text="${res.usoCreditoPct + '% usado'}"></span>
+                            </div>
+                            <div class="fs-4 fw-bold text-info"
+                                 th:text="${'S/ ' + #numbers.formatDecimal(res.creditoDisponible, 1, 2)}">S/ 0.00</div>
+                            <div class="progress mt-2" style="height: 6px; background: rgba(255,255,255,0.08);"
+                                 th:if="${cli.limiteCredito > 0}">
+                                <div class="progress-bar"
+                                     th:classappend="${res.usoCreditoPct >= 90 ? 'bg-danger' : (res.usoCreditoPct >= 70 ? 'bg-warning' : 'bg-success')}"
+                                     th:style="${'width: ' + res.usoCreditoPct + '%'}"></div>
+                            </div>
+                            <div class="small text-secondary mt-1"
+                                 th:text="${'Límite: S/ ' + #numbers.formatDecimal(cli.limiteCredito, 1, 2)}"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PREFERENCIAS DE COMPRA: MODELOS, TALLAS Y COLORES -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <!-- Modelos Preferidos -->
+                <div class="col-lg-4">
+                    <div class="card h-100">
+                        <div class="card-header fw-semibold">
+                            <i class="bi bi-trophy-fill text-warning me-2"></i>Modelos que Más Pide
+                        </div>
+                        <div class="card-body d-flex flex-column gap-2">
+                            <div th:if="${#lists.isEmpty(perfil.topModelos)}" class="small text-secondary text-center py-3">
+                                Sin compras ni pedidos registrados todavía.
+                            </div>
+                            <div th:each="itm : ${perfil.topModelos}" class="sf-pref-row">
+                                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <img th:if="${itm.extra != null and !#strings.isEmpty(itm.extra)}"
+                                             th:src="${itm.extra}" th:alt="${itm.nombre}"
+                                             class="sf-thumb" style="width: 30px; height: 30px;">
+                                        <span class="small fw-semibold text-white" th:text="${itm.nombre}"></span>
+                                    </div>
+                                    <span class="small fw-bold text-warning" th:text="${itm.pares + ' pares'}"></span>
+                                </div>
+                                <div class="progress" style="height: 5px; background: rgba(255,255,255,0.08);">
+                                    <div class="progress-bar bg-warning" th:style="${'width: ' + itm.porcentaje + '%'}"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tallas Preferidas -->
+                <div class="col-lg-4">
+                    <div class="card h-100">
+                        <div class="card-header fw-semibold">
+                            <i class="bi bi-rulers text-warning me-2"></i>Tallas Más Solicitadas
+                        </div>
+                        <div class="card-body d-flex flex-column gap-2">
+                            <div th:if="${#lists.isEmpty(perfil.topTallas)}" class="small text-secondary text-center py-3">
+                                Sin tallas registradas todavía.
+                            </div>
+                            <div th:each="itm : ${perfil.topTallas}" class="sf-pref-row">
+                                <div class="d-flex justify-content-between align-items-center small mb-1">
+                                    <span class="fw-semibold text-white" th:text="${itm.nombre}"></span>
+                                    <span class="fw-bold text-success">
+                                        <span th:text="${itm.pares + ' pares'}"></span>
+                                        <span class="text-secondary fw-normal" th:text="${' (' + itm.porcentaje + '%)'}"></span>
+                                    </span>
+                                </div>
+                                <div class="progress" style="height: 5px; background: rgba(255,255,255,0.08);">
+                                    <div class="progress-bar bg-success" th:style="${'width: ' + itm.porcentaje + '%'}"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Colores Preferidos -->
+                <div class="col-lg-4">
+                    <div class="card h-100">
+                        <div class="card-header fw-semibold">
+                            <i class="bi bi-palette-fill text-warning me-2"></i>Colores Preferidos
+                        </div>
+                        <div class="card-body d-flex flex-column gap-2">
+                            <div th:if="${#lists.isEmpty(perfil.topColores)}" class="small text-secondary text-center py-3">
+                                Sin colores registrados todavía.
+                            </div>
+                            <div th:each="itm : ${perfil.topColores}" class="sf-pref-row">
+                                <div class="d-flex justify-content-between align-items-center small mb-1">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="sf-swatch" style="width: 14px; height: 14px;" th:styleappend="${itm.extra}"></span>
+                                        <span class="fw-semibold text-white" th:text="${itm.nombre}"></span>
+                                    </div>
+                                    <span class="fw-bold text-info" th:text="${itm.pares + ' pares'}"></span>
+                                </div>
+                                <div class="progress" style="height: 5px; background: rgba(255,255,255,0.08);">
+                                    <div class="progress-bar bg-info" th:style="${'width: ' + itm.porcentaje + '%'}"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS DE HISTORIAL Y ESTADO DE CUENTA -->
+            <ul class="nav nav-pills mb-3 gap-2 no-print" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneVentasCli" type="button">
+                        <i class="bi bi-receipt me-1"></i> Estado de Cuenta / Ventas
+                        <span class="badge bg-dark bg-opacity-50 ms-1" th:text="${#lists.size(perfil.ventas)}">0</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#panePedidosCli" type="button">
+                        <i class="bi bi-clipboard-check me-1"></i> Historial de Pedidos
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(perfil.pedidos)}">0</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#panePagosCli" type="button">
+                        <i class="bi bi-cash-coin me-1"></i> Pagos Recibidos
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(perfil.pagos)}">0</span>
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: VENTAS Y SALDOS -->
+                <div class="tab-pane fade show active" id="paneVentasCli">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span class="fw-semibold">Estado de Cuenta — Ventas Facturadas</span>
+                            <div class="d-flex gap-2 small">
+                                <span class="badge bg-success bg-opacity-25 text-success" th:text="${perfil.ventasPagadas + ' pagadas'}"></span>
+                                <span class="badge bg-warning bg-opacity-25 text-warning" th:text="${perfil.ventasPendientes + ' pendientes'}"></span>
+                                <span th:if="${perfil.ventasVencidas > 0}"
+                                      class="badge bg-danger bg-opacity-25 text-danger"
+                                      th:text="${perfil.ventasVencidas + ' vencidas'}"></span>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Código</th>
+                                    <th>Fecha</th>
+                                    <th>Tipo / Vencimiento</th>
+                                    <th class="text-center">Pares</th>
+                                    <th class="text-end">Total</th>
+                                    <th class="text-end">Pagado</th>
+                                    <th class="text-end">Saldo</th>
+                                    <th class="text-center">Estado</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(perfil.ventas)}">
+                                    <td colspan="8" class="text-center text-secondary py-4">Este cliente aún no tiene ventas registradas.</td>
+                                </tr>
+                                <tr th:each="vta : ${perfil.ventas}">
+                                    <td class="fw-bold text-warning" th:text="${vta.codigo}"></td>
+                                    <td class="small text-secondary" th:text="${#temporals.format(vta.fecha, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="small">
+                                        <span class="badge bg-secondary bg-opacity-25 text-light" th:text="${vta.tipoVenta}"></span>
+                                        <div class="text-secondary" th:if="${vta.fechaVencimiento != null}"
+                                             th:text="${'Vence: ' + #temporals.format(vta.fechaVencimiento, 'dd/MM/yyyy')}"></div>
+                                    </td>
+                                    <td class="text-center small" th:text="${vta.totalPares}"></td>
+                                    <td class="text-end fw-semibold" th:text="${'S/ ' + #numbers.formatDecimal(vta.total, 1, 2)}"></td>
+                                    <td class="text-end text-success" th:text="${'S/ ' + #numbers.formatDecimal(vta.totalPagado, 1, 2)}"></td>
+                                    <td class="text-end fw-bold"
+                                        th:classappend="${vta.saldoPendiente > 0 ? 'text-danger' : 'text-secondary'}"
+                                        th:text="${'S/ ' + #numbers.formatDecimal(vta.saldoPendiente, 1, 2)}"></td>
+                                    <td class="text-center">
+                                        <span class="badge"
+                                              th:classappend="${vta.estadoCalculado == 'PAGADO' ? 'bg-success bg-opacity-25 text-success' :
+                                                              (vta.estadoCalculado == 'VENCIDO' ? 'bg-danger bg-opacity-25 text-danger' : 'bg-warning bg-opacity-25 text-warning')}"
+                                              th:text="${vta.estadoCalculado}"></span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: PEDIDOS -->
+                <div class="tab-pane fade" id="panePedidosCli">
+                    <div class="card">
+                        <div class="card-header fw-semibold">Historial Cronológico de Pedidos</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Código</th>
+                                    <th>Fecha Pedido</th>
+                                    <th>Entrega Estimada</th>
+                                    <th>Detalle</th>
+                                    <th class="text-center">Pares</th>
+                                    <th class="text-end">Total</th>
+                                    <th class="text-center">Estado</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(perfil.pedidos)}">
+                                    <td colspan="7" class="text-center text-secondary py-4">Este cliente aún no tiene pedidos registrados.</td>
+                                </tr>
+                                <tr th:each="ped : ${perfil.pedidos}">
+                                    <td class="fw-bold text-warning" th:text="${ped.codigo}"></td>
+                                    <td class="small text-secondary" th:text="${#temporals.format(ped.fechaPedido, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="small text-secondary"
+                                        th:text="${ped.fechaEntregaEstimada != null ? #temporals.format(ped.fechaEntregaEstimada, 'dd/MM/yyyy') : 'Sin fecha'}"></td>
+                                    <td class="small">
+                                        <div th:each="det : ${ped.detalles}"
+                                             th:text="${det.cantidad + 'x ' + det.variante.modelo.nombre + ' T' + det.variante.talla.nombre + ' ' + det.variante.color.nombre}"></div>
+                                    </td>
+                                    <td class="text-center fw-semibold" th:text="${ped.totalPares}"></td>
+                                    <td class="text-end fw-bold text-success" th:text="${'S/ ' + #numbers.formatDecimal(ped.total, 1, 2)}"></td>
+                                    <td class="text-center">
+                                        <span class="badge"
+                                              th:classappend="${ped.estado == 'ENTREGADO' ? 'bg-success bg-opacity-25 text-success' :
+                                                              (ped.estado == 'CANCELADO' ? 'bg-danger bg-opacity-25 text-danger' : 'bg-warning bg-opacity-25 text-warning')}"
+                                              th:text="${#strings.replace(ped.estado, '_', ' ')}"></span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 3: PAGOS RECIBIDOS -->
+                <div class="tab-pane fade" id="panePagosCli">
+                    <div class="card">
+                        <div class="card-header fw-semibold">Pagos y Abonos Registrados del Cliente</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Venta</th>
+                                    <th>Método</th>
+                                    <th>Referencia / Observación</th>
+                                    <th class="text-end">Monto</th>
+                                    <th>Registrado por</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(perfil.pagos)}">
+                                    <td colspan="6" class="text-center text-secondary py-4">Sin pagos registrados para este cliente.</td>
+                                </tr>
+                                <tr th:each="pg : ${perfil.pagos}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(pg.fecha, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="fw-bold text-warning" th:text="${pg.venta.codigo}"></td>
+                                    <td><span class="badge bg-secondary bg-opacity-25 text-light" th:text="${pg.metodoPago}"></span></td>
+                                    <td class="small text-secondary">
+                                        <span th:if="${pg.referencia != null and !#strings.isEmpty(pg.referencia)}"
+                                              class="text-warning" th:text="${pg.referencia}"></span>
+                                        <span th:if="${pg.observacion != null and !#strings.isEmpty(pg.observacion)}"
+                                              th:text="${(pg.referencia != null and !#strings.isEmpty(pg.referencia) ? ' • ' : '') + pg.observacion}"></span>
+                                        <span th:if="${(pg.referencia == null or #strings.isEmpty(pg.referencia)) and (pg.observacion == null or #strings.isEmpty(pg.observacion))}">-</span>
+                                    </td>
+                                    <td class="text-end fw-bold text-success" th:text="${'S/ ' + #numbers.formatDecimal(pg.monto, 1, 2)}"></td>
+                                    <td class="small text-secondary" th:text="${pg.usuario.nombreUsuario}"></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

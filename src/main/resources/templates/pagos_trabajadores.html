@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Destajo y Pagos')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('pagos-trabajadores')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Destajo, Adelantos y Liquidaciones')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <h4 class="mb-0 fw-bold">Destajo y Pagos</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntLiqVisibles" th:text="${#lists.size(liquidaciones)}">0</strong> liquidaciones
+                    </span>
+
+                    <!-- Selector de estado de cuenta por trabajador -->
+                    <form th:action="@{/pagos-trabajadores}" method="get" class="d-flex align-items-center gap-2">
+                        <select name="trabajadorId" class="form-select form-select-sm" style="min-width: 210px;" onchange="this.form.submit()">
+                            <option value="">Todos los trabajadores</option>
+                            <option th:each="trb : ${todosTrabajadores}" th:value="${trb.idTrabajador}"
+                                    th:selected="${trabajadorFiltro == trb.idTrabajador}"
+                                    th:text="${'Cuenta: ' + trb.nombreCompleto}"></option>
+                        </select>
+                        <a th:if="${trabajadorFiltro != null}" th:href="@{/pagos-trabajadores}"
+                           class="btn btn-outline-secondary btn-sm text-nowrap">Ver todos</a>
+                    </form>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 justify-content-end">
+                    <button type="button" class="btn btn-outline-info btn-sm px-3"
+                            onclick="abrirModalMovimiento()">
+                        <i class="bi bi-dash-circle me-1"></i> + Adelanto / Desc.
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm px-3"
+                            onclick="abrirModalTrabajo()">
+                        <i class="bi bi-hammer me-1"></i> + Registrar Destajo
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm px-3"
+                            onclick="abrirModalLiquidar()">
+                        <i class="bi bi-calculator me-1"></i> + Liquidar Periodo
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs RESUMEN -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Trabajo generado sin liquidar</div>
+                                <div class="fs-4 fw-bold text-info"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(totalSinLiquidar, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-25 text-info"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-tools"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Adelantos / Desc. por aplicar</div>
+                                <div class="fs-4 fw-bold text-warning"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(totalAdelantosPendientes, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-receipt-cutoff"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Saldo pendiente por pagar</div>
+                                <div class="fs-4 fw-bold"
+                                     th:classappend="${totalPorPagar > 0 ? 'text-danger' : 'text-success'}"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(totalPorPagar, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3"
+                                 th:classappend="${totalPorPagar > 0 ? 'bg-danger bg-opacity-25 text-danger' : 'bg-success bg-opacity-25 text-success'}"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-cash-stack"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneLiquidaciones" type="button">
+                        <i class="bi bi-file-earmark-check me-1"></i> Liquidaciones y Pagos
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneTrabajos" type="button">
+                        <i class="bi bi-hammer me-1"></i> Trabajo al Destajo
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(trabajos)}">0</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneMovimientos" type="button">
+                        <i class="bi bi-dash-circle me-1"></i> Adelantos y Descuentos
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(movimientos)}">0</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#panePagosHist" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Historial de Pagos
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: LIQUIDACIONES (FILTROS IZQ + TARJETAS HORIZONTALES DER) -->
+                <div class="tab-pane fade show active" id="paneLiquidaciones">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Buscar</div>
+                                    <input type="text" id="buscarLiq" class="form-control form-control-sm"
+                                           placeholder="Nombre o fecha..." oninput="filtrarLiquidaciones()">
+                                </div>
+
+                                <div class="sf-filter-title">Estado de Pago</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstLiq(this)">
+                                        <span>Todas</span>
+                                        <span class="sf-chip-count" id="lq-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="PENDIENTE" onclick="seleccionarEstLiq(this)">
+                                        <span>Pendiente</span>
+                                        <span class="sf-chip-count" id="lq-PENDIENTE">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="PARCIAL" onclick="seleccionarEstLiq(this)">
+                                        <span>Parcial</span>
+                                        <span class="sf-chip-count" id="lq-PARCIAL">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="PAGADO" onclick="seleccionarEstLiq(this)">
+                                        <span>Pagado</span>
+                                        <span class="sf-chip-count" id="lq-PAGADO">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Ordenar por</div>
+                                    <select id="ordenLiq" class="form-select form-select-sm" onchange="filtrarLiquidaciones()">
+                                        <option value="recientes">Más recientes primero</option>
+                                        <option value="saldo_desc">Mayor saldo pendiente</option>
+                                        <option value="neto_desc">Mayor monto neto</option>
+                                        <option value="nombre">Trabajador A-Z</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Saldo Pendiente (S/)</div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <input type="number" id="liqMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarLiquidaciones()">
+                                        </div>
+                                        <div class="col-6">
+                                            <input type="number" id="liqMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarLiquidaciones()">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosLiq()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE LIQUIDACIONES -->
+                        <div class="col-lg-9">
+                            <div th:if="${#lists.isEmpty(liquidaciones)}" class="card">
+                                <div class="card-body text-center py-5">
+                                    <i class="bi bi-file-earmark-check fs-1 text-secondary d-block mb-2"></i>
+                                    <div class="fw-semibold mb-1">Aún no hay liquidaciones generadas</div>
+                                    <div class="small text-secondary mb-3">Registra el trabajo al destajo de tus operarios y cierra la semana con "+ Liquidar Periodo".</div>
+                                    <button type="button" class="btn btn-primary btn-sm me-2" onclick="abrirModalTrabajo()">+ Registrar Destajo</button>
+                                    <button type="button" class="btn btn-success btn-sm" onclick="abrirModalLiquidar()">+ Liquidar Periodo</button>
+                                </div>
+                            </div>
+
+                            <div id="sinResultadosLiq" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No se encontraron liquidaciones con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaTarjetasLiq" class="sf-stagger">
+                                <div th:each="liq, stat : ${liquidaciones}"
+                                     th:with="totalDesc=${liq.montoAdelantos.add(liq.montoDescuentos)},
+                                              pctPagado=${liq.montoNeto > 0 ? (liq.totalPagado.doubleValue() >= liq.montoNeto.doubleValue() ? 100 : T(java.lang.Math).round((liq.totalPagado.doubleValue() * 100.0) / liq.montoNeto.doubleValue())) : 100}"
+                                     class="sf-order-card item-liq"
+                                     th:attr="data-est=${liq.estado},
+                                              data-saldo=${liq.saldoPendiente},
+                                              data-neto=${liq.montoNeto},
+                                              data-nombre=${liq.trabajador.nombreCompleto},
+                                              data-idx=${stat.index}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: AVATAR + TRABAJADOR + PERIODO + BARRA -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                            <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                                 style="width: 54px; height: 54px; border-radius: 13px; font-weight: 800; font-size: 1.15rem;"
+                                                 th:text="${liq.trabajador.nombres != null and !#strings.isEmpty(liq.trabajador.nombres) ? #strings.toUpperCase(#strings.substring(liq.trabajador.nombres, 0, 1)) : 'T'}">
+                                                T
+                                            </div>
+
+                                            <div class="flex-grow-1" style="max-width: 390px;">
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <span class="fw-bold fs-6 text-white" th:text="${liq.trabajador.nombreCompleto}"></span>
+                                                    <span class="badge"
+                                                          th:classappend="${liq.estado == 'PAGADO' ? 'bg-success bg-opacity-25 text-success' :
+                                                                          (liq.estado == 'PARCIAL' ? 'bg-info bg-opacity-25 text-info' : 'bg-warning bg-opacity-25 text-warning')}"
+                                                          th:text="${liq.estado}"></span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small text-secondary mb-2">
+                                                    <span>
+                                                        <i class="bi bi-calendar-range text-warning me-1"></i>
+                                                        <span th:text="${#temporals.format(liq.fechaInicio, 'dd/MM/yyyy') + ' al ' + #temporals.format(liq.fechaFin, 'dd/MM/yyyy')}"></span>
+                                                    </span>
+                                                    <span>•</span>
+                                                    <span>Bruto: <strong class="text-light" th:text="${'S/ ' + #numbers.formatDecimal(liq.montoBruto, 1, 2)}"></strong></span>
+                                                    <span th:if="${totalDesc > 0}" class="text-warning"
+                                                          th:text="${'Desc: -S/ ' + #numbers.formatDecimal(totalDesc, 1, 2)}"></span>
+                                                </div>
+
+                                                <!-- Barra de avance del pago -->
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <div class="progress flex-grow-1" style="height: 6px; background: rgba(255,255,255,0.08);">
+                                                        <div class="progress-bar"
+                                                             th:classappend="${liq.estado == 'PAGADO' ? 'bg-success' : (liq.estado == 'PARCIAL' ? 'bg-info' : 'bg-warning')}"
+                                                             th:style="${'width: ' + pctPagado + '%'}"></div>
+                                                    </div>
+                                                    <span class="small text-secondary" style="font-size: 0.72rem;" th:text="${pctPagado + '% pagado'}"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: NETO, PAGADO, SALDO Y ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-4">
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Neto</div>
+                                                <div class="sf-metric-value fs-6"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(liq.montoNeto, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Pagado</div>
+                                                <div class="sf-metric-value fs-6 text-success"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(liq.totalPagado, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end" style="min-width: 95px;">
+                                                <div class="sf-metric-label">Saldo</div>
+                                                <div class="sf-metric-value"
+                                                     th:classappend="${liq.saldoPendiente > 0 ? 'text-danger' : 'text-secondary'}"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(liq.saldoPendiente, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-2">
+                                                <button th:if="${liq.saldoPendiente > 0}"
+                                                        type="button" class="btn btn-success btn-sm px-3"
+                                                        th:attr="data-id=${liq.idLiquidacion},
+                                                                 data-trab=${liq.trabajador.nombreCompleto},
+                                                                 data-periodo=${#temporals.format(liq.fechaInicio, 'dd/MM/yyyy') + ' al ' + #temporals.format(liq.fechaFin, 'dd/MM/yyyy')},
+                                                                 data-saldo=${liq.saldoPendiente}"
+                                                        onclick="abrirModalPagarLiq(this)">
+                                                    <i class="bi bi-cash-coin me-1"></i> Pagar
+                                                </button>
+                                                <span th:if="${liq.saldoPendiente == 0}" class="badge bg-success bg-opacity-25 text-success px-3 py-2">
+                                                    <i class="bi bi-check2-all me-1"></i> Cancelada
+                                                </span>
+
+                                                <a th:href="@{/pagos-trabajadores/liquidaciones/{id}/recibo(id=${liq.idLiquidacion})}"
+                                                   target="_blank"
+                                                   class="btn btn-outline-info btn-sm"
+                                                   title="Imprimir Recibo de Liquidación / Firma">
+                                                    <i class="bi bi-printer"></i>
+                                                </a>
+
+                                                <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                        data-bs-toggle="collapse"
+                                                        th:attr="data-bs-target=${'#pagosLiq-' + liq.idLiquidacion}"
+                                                        title="Ver desglose y pagos de esta liquidación">
+                                                    <i class="bi bi-three-dots"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- DETALLE DESPLEGABLE DE LA LIQUIDACIÓN -->
+                                    <div class="collapse sf-order-details-collapse" th:id="${'pagosLiq-' + liq.idLiquidacion}">
+                                        <div class="row g-3 small mb-3">
+                                            <div class="col-4">
+                                                <span class="text-secondary">Bruto generado:</span>
+                                                <strong class="text-light ms-1" th:text="${'S/ ' + #numbers.formatDecimal(liq.montoBruto, 1, 2)}"></strong>
+                                            </div>
+                                            <div class="col-4">
+                                                <span class="text-secondary">Adelantos aplicados:</span>
+                                                <strong class="text-warning ms-1" th:text="${'- S/ ' + #numbers.formatDecimal(liq.montoAdelantos, 1, 2)}"></strong>
+                                            </div>
+                                            <div class="col-4">
+                                                <span class="text-secondary">Descuentos aplicados:</span>
+                                                <strong class="text-danger ms-1" th:text="${'- S/ ' + #numbers.formatDecimal(liq.montoDescuentos, 1, 2)}"></strong>
+                                            </div>
+                                        </div>
+
+                                        <div class="small fw-semibold text-secondary mb-2">Pagos / abonos realizados a esta liquidación:</div>
+                                        <div th:if="${#lists.isEmpty(liq.pagos)}" class="small text-secondary">
+                                            Aún no se han registrado pagos en esta liquidación.
+                                        </div>
+                                        <div th:each="ab : ${liq.pagos}"
+                                             class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-1 small border-bottom border-secondary border-opacity-10">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="badge bg-secondary bg-opacity-25 text-light" th:text="${ab.metodoPago}"></span>
+                                                <span class="text-secondary" th:text="${#temporals.format(ab.fecha, 'dd/MM/yyyy HH:mm')}"></span>
+                                                <span th:if="${ab.referencia != null and !#strings.isEmpty(ab.referencia)}"
+                                                      class="text-warning" th:text="${'Ref: ' + ab.referencia}"></span>
+                                                <span th:if="${ab.observacion != null and !#strings.isEmpty(ab.observacion)}"
+                                                      class="text-secondary" th:text="${'— ' + ab.observacion}"></span>
+                                            </div>
+                                            <div class="fw-bold text-success" th:text="${'S/ ' + #numbers.formatDecimal(ab.monto, 1, 2)}"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: HISTORIAL DE TRABAJO AL DESTAJO -->
+                <div class="tab-pane fade" id="paneTrabajos">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span class="fw-semibold">Producción / Trabajo Registrado</span>
+                            <div class="d-flex align-items-center gap-2">
+                                <select id="filtroLiqTrabajo" class="form-select form-select-sm" style="width: 170px;" onchange="filtrarTablaTrabajos()">
+                                    <option value="TODOS">Todos los registros</option>
+                                    <option value="PENDIENTE">Sin liquidar</option>
+                                    <option value="LIQUIDADO">Ya liquidados</option>
+                                </select>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalTrabajo()">
+                                    <i class="bi bi-plus-lg me-1"></i> Registrar Destajo
+                                </button>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Trabajador</th>
+                                    <th>Detalle / Tarifa aplicada</th>
+                                    <th class="text-end">Monto generado</th>
+                                    <th class="text-center">Liquidación</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(trabajos)}">
+                                    <td colspan="5" class="text-center text-secondary py-4">Sin trabajos registrados todavía.</td>
+                                </tr>
+                                <tr th:each="reg : ${trabajos}"
+                                    class="fila-trabajo"
+                                    th:attr="data-liq=${reg.liquidacion != null ? 'LIQUIDADO' : 'PENDIENTE'}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(reg.fecha, 'dd/MM/yyyy')}"></td>
+                                    <td class="small fw-semibold text-white" th:text="${reg.trabajador.nombreCompleto}"></td>
+                                    <td class="small">
+                                        <div th:text="${#numbers.formatDecimal(reg.cantidad, 1, 2) + ' × ' + #strings.replace(reg.unidadCalculo, '_', ' ') + ' (S/ ' + #numbers.formatDecimal(reg.tarifa.monto, 1, 2) + ')'}"></div>
+                                        <div class="text-secondary" th:if="${reg.observacion != null and !#strings.isEmpty(reg.observacion)}"
+                                             th:text="${reg.observacion}"></div>
+                                    </td>
+                                    <td class="text-end fw-bold text-info" th:text="${'S/ ' + #numbers.formatDecimal(reg.montoGenerado, 1, 2)}"></td>
+                                    <td class="text-center">
+                                        <span th:if="${reg.liquidacion != null}" class="badge bg-success bg-opacity-25 text-success">Liquidado</span>
+                                        <span th:unless="${reg.liquidacion != null}" class="badge bg-warning bg-opacity-25 text-warning">Sin liquidar</span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 3: ADELANTOS Y DESCUENTOS -->
+                <div class="tab-pane fade" id="paneMovimientos">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span class="fw-semibold">Adelantos y Descuentos del Personal</span>
+                            <div class="d-flex align-items-center gap-2">
+                                <select id="filtroAplicadoMov" class="form-select form-select-sm" style="width: 170px;" onchange="filtrarTablaMovs()">
+                                    <option value="TODOS">Todos</option>
+                                    <option value="PENDIENTE">Por aplicar</option>
+                                    <option value="APLICADO">Ya aplicados</option>
+                                </select>
+                                <button type="button" class="btn btn-outline-info btn-sm" onclick="abrirModalMovimiento()">
+                                    <i class="bi bi-plus-lg me-1"></i> Nuevo Movimiento
+                                </button>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Trabajador</th>
+                                    <th>Tipo</th>
+                                    <th>Motivo</th>
+                                    <th class="text-end">Monto</th>
+                                    <th class="text-center">Estado</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(movimientos)}">
+                                    <td colspan="6" class="text-center text-secondary py-4">Sin adelantos ni descuentos registrados.</td>
+                                </tr>
+                                <tr th:each="mov : ${movimientos}"
+                                    class="fila-mov-trb"
+                                    th:attr="data-aplicado=${mov.aplicado ? 'APLICADO' : 'PENDIENTE'}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(mov.fecha, 'dd/MM/yyyy')}"></td>
+                                    <td class="small fw-semibold text-white" th:text="${mov.trabajador.nombreCompleto}"></td>
+                                    <td>
+                                        <span class="badge"
+                                              th:classappend="${mov.tipoMovimiento == 'ADELANTO' ? 'bg-warning bg-opacity-25 text-warning' : 'bg-danger bg-opacity-25 text-danger'}"
+                                              th:text="${mov.tipoMovimiento}"></span>
+                                    </td>
+                                    <td class="small text-secondary" th:text="${mov.motivo != null and !#strings.isEmpty(mov.motivo) ? mov.motivo : '-'}"></td>
+                                    <td class="text-end fw-bold text-warning" th:text="${'S/ ' + #numbers.formatDecimal(mov.monto, 1, 2)}"></td>
+                                    <td class="text-center">
+                                        <span th:if="${mov.aplicado}" class="badge bg-success bg-opacity-25 text-success">Aplicado</span>
+                                        <span th:unless="${mov.aplicado}" class="badge bg-secondary bg-opacity-25 text-secondary">Pendiente</span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 4: HISTORIAL GENERAL DE PAGOS -->
+                <div class="tab-pane fade" id="panePagosHist">
+                    <div class="card">
+                        <div class="card-header fw-semibold">Últimos Pagos Realizados al Personal</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Trabajador</th>
+                                    <th>Método</th>
+                                    <th>Referencia / Nota</th>
+                                    <th class="text-end">Monto pagado</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(pagos)}">
+                                    <td colspan="5" class="text-center text-secondary py-4">Sin pagos registrados todavía.</td>
+                                </tr>
+                                <tr th:each="pg : ${pagos}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(pg.fecha, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="small fw-semibold text-white" th:text="${pg.liquidacion.trabajador.nombreCompleto}"></td>
+                                    <td><span class="badge bg-secondary bg-opacity-25 text-light" th:text="${pg.metodoPago}"></span></td>
+                                    <td class="small text-secondary">
+                                        <span th:if="${pg.referencia != null and !#strings.isEmpty(pg.referencia)}"
+                                              class="text-warning" th:text="${pg.referencia}"></span>
+                                        <span th:if="${pg.observacion != null and !#strings.isEmpty(pg.observacion)}"
+                                              th:text="${(pg.referencia != null and !#strings.isEmpty(pg.referencia) ? ' • ' : '') + pg.observacion}"></span>
+                                        <span th:if="${(pg.referencia == null or #strings.isEmpty(pg.referencia)) and (pg.observacion == null or #strings.isEmpty(pg.observacion))}">-</span>
+                                    </td>
+                                    <td class="text-end fw-bold text-success" th:text="${'S/ ' + #numbers.formatDecimal(pg.monto, 1, 2)}"></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL 1: REGISTRAR TRABAJO / DESTAJO -->
+<div class="modal fade" id="modalTrabajo" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-hammer text-warning me-2"></i>Registrar Trabajo (Destajo / Jornal)
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/pagos-trabajadores/trabajo}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="trabajadorId" th:value="${trabajadorFiltro}">
+
+                    <div class="mb-3">
+                        <label class="form-label small">Trabajador</label>
+                        <select name="idTrabajador" id="selTrabajadorDestajo" class="form-select form-select-sm" required onchange="filtrarTarifas()">
+                            <option value="">-- Selecciona trabajador --</option>
+                            <option th:each="trb : ${trabajadoresActivos}" th:value="${trb.idTrabajador}"
+                                    th:text="${trb.nombreCompleto + ' (' + trb.area.nombre + ')'}"></option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Tarifa activa del trabajador</label>
+                        <select name="idTarifa" id="selTarifaDestajo" class="form-select form-select-sm" required onchange="calcularDestajo()">
+                            <option value="" data-monto="0">-- Selecciona trabajador primero --</option>
+                            <option th:each="tar : ${tarifasActivas}"
+                                    th:value="${tar.idTarifa}"
+                                    th:attr="data-trabajador=${tar.trabajador.idTrabajador}, data-monto=${tar.monto}"
+                                    th:text="${tar.descripcionCorta}"></option>
+                        </select>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Cantidad (pares / docenas / días)</label>
+                            <input type="number" step="0.01" min="0.01" name="cantidad" id="inpCantidadDestajo"
+                                   class="form-control form-control-sm" placeholder="Ej. 8" required oninput="calcularDestajo()">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Fecha del trabajo</label>
+                            <input type="date" name="fechaTrabajo" class="form-control form-control-sm" th:value="${hoy}" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Nota / Referencia (opcional)</label>
+                        <input type="text" name="observacion" class="form-control form-control-sm"
+                               placeholder="Ej. 8 docenas Runner X en costura">
+                    </div>
+
+                    <div class="p-3 rounded d-flex justify-content-between align-items-center"
+                         style="background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.28);">
+                        <span class="small text-secondary">Pago calculado automáticamente:</span>
+                        <span id="lblPagoCalculado" class="fs-5 fw-bold text-success">S/ 0.00</span>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Registrar Producción</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: ADELANTO O DESCUENTO -->
+<div class="modal fade" id="modalMovimientoTrb" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-dash-circle text-warning me-2"></i>Registrar Adelanto o Descuento
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/pagos-trabajadores/movimiento}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="trabajadorId" th:value="${trabajadorFiltro}">
+
+                    <div class="mb-3">
+                        <label class="form-label small">Trabajador</label>
+                        <select name="idTrabajador" id="selTrbMov" class="form-select form-select-sm" required>
+                            <option value="">-- Selecciona trabajador --</option>
+                            <option th:each="trb : ${trabajadoresActivos}" th:value="${trb.idTrabajador}"
+                                    th:text="${trb.nombreCompleto}"></option>
+                        </select>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Tipo de movimiento</label>
+                            <select name="tipoMovimiento" class="form-select form-select-sm" required>
+                                <option value="ADELANTO">Adelanto de pago</option>
+                                <option value="DESCUENTO">Descuento</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Monto (S/)</label>
+                            <input type="number" step="0.01" min="0.01" name="monto"
+                                   class="form-control form-control-sm" placeholder="Ej. 100.00" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Motivo</label>
+                        <input type="text" name="motivo" class="form-control form-control-sm"
+                               placeholder="Ej. Adelanto de mitad de semana" maxlength="300">
+                    </div>
+
+                    <div class="small text-secondary">
+                        <i class="bi bi-info-circle text-warning me-1"></i>
+                        Quedará pendiente y se restará automáticamente cuando generes la próxima liquidación.
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Movimiento</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 3: GENERAR LIQUIDACIÓN DE PERIODO -->
+<div class="modal fade" id="modalLiquidar" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold text-success">
+                    <i class="bi bi-calculator me-2"></i>Cerrar y Generar Liquidación
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/pagos-trabajadores/liquidar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="trabajadorId" th:value="${trabajadorFiltro}">
+
+                    <div class="mb-3">
+                        <label class="form-label small">Trabajador a liquidar</label>
+                        <select name="idTrabajador" id="selTrbLiq" class="form-select form-select-sm" required>
+                            <option value="">-- Selecciona trabajador --</option>
+                            <option th:each="trb : ${todosTrabajadores}" th:value="${trb.idTrabajador}"
+                                    th:text="${trb.nombreCompleto}"></option>
+                        </select>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Desde</label>
+                            <input type="date" name="fechaInicio" class="form-control form-control-sm"
+                                   th:value="${lunesSemana}" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Hasta</label>
+                            <input type="date" name="fechaFin" class="form-control form-control-sm"
+                                   th:value="${hoy}" required>
+                        </div>
+                    </div>
+
+                    <div class="p-3 rounded small text-secondary"
+                         style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.08);">
+                        <strong class="text-warning">Fórmula automática:</strong><br>
+                        Trabajo sin liquidar en esas fechas − Adelantos pendientes − Descuentos = <strong>Neto a pagar</strong>.
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Generar Liquidación</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 4: PAGAR / ABONAR LIQUIDACIÓN -->
+<div class="modal fade" id="modalPagarLiq" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold text-success">
+                    <i class="bi bi-cash-coin me-2"></i>Registrar Pago al Trabajador
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/pagos-trabajadores/abonar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idLiquidacion" id="pgIdLiq">
+                    <input type="hidden" name="trabajadorId" th:value="${trabajadorFiltro}">
+
+                    <div class="p-3 rounded mb-3 d-flex justify-content-between align-items-center"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+                        <div>
+                            <div class="fw-bold text-white" id="pgTrabajador">Trabajador</div>
+                            <div class="small text-secondary" id="pgPeriodo">Periodo</div>
+                        </div>
+                        <div class="text-end">
+                            <div class="small text-secondary">Saldo actual</div>
+                            <div class="fw-bold text-danger fs-5" id="pgSaldoLabel">S/ 0.00</div>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Monto a pagar (S/)</label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" step="0.01" min="0.01" name="monto" id="pgMonto" class="form-control" required>
+                                <button type="button" class="btn btn-outline-info" onclick="llenarSaldoLiq()">Todo</button>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Método de pago</label>
+                            <select name="metodoPago" class="form-select form-select-sm" required>
+                                <option value="EFECTIVO">Efectivo</option>
+                                <option value="YAPE">Yape</option>
+                                <option value="PLIN">Plin</option>
+                                <option value="TRANSFERENCIA">Transferencia</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Referencia / Operación (opcional)</label>
+                        <input type="text" name="referencia" class="form-control form-control-sm" placeholder="Ej. Yape #123456">
+                    </div>
+
+                    <div>
+                        <label class="form-label small">Observación (opcional)</label>
+                        <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Ej. Pago sábado tarde">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Confirmar Pago</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    const trabajadorFiltroActual = /*[[${trabajadorFiltro}]]*/ null;
+    let estLiqFiltro = 'TODOS';
+    let saldoLiqActual = 0;
+
+    // Tarifas dinámicas en el modal de destajo
+    const selTarifa = document.getElementById('selTarifaDestajo');
+    const todasOpcionesTarifa = Array.from(selTarifa.querySelectorAll('option[data-trabajador]'));
+
+    function filtrarTarifas() {
+        const idTrab = document.getElementById('selTrabajadorDestajo').value;
+        selTarifa.innerHTML = '';
+
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.setAttribute('data-monto', '0');
+
+        const filtradas = todasOpcionesTarifa.filter(opt => opt.getAttribute('data-trabajador') === idTrab);
+        if (!idTrab) {
+            placeholder.textContent = '-- Selecciona trabajador primero --';
+            selTarifa.appendChild(placeholder);
+        } else if (filtradas.length === 0) {
+            placeholder.textContent = 'Sin tarifa activa (configúrala en Trabajadores)';
+            selTarifa.appendChild(placeholder);
+        } else {
+            placeholder.textContent = '-- Selecciona tarifa --';
+            selTarifa.appendChild(placeholder);
+            filtradas.forEach(opt => selTarifa.appendChild(opt.cloneNode(true)));
+            if (filtradas.length === 1) {
+                selTarifa.selectedIndex = 1;
+            }
+        }
+        calcularDestajo();
+    }
+
+    function calcularDestajo() {
+        const opcion = selTarifa.options[selTarifa.selectedIndex];
+        const tarifa = parseFloat(opcion ? (opcion.getAttribute('data-monto') || '0') : '0');
+        const cant = parseFloat(document.getElementById('inpCantidadDestajo').value || '0');
+        document.getElementById('lblPagoCalculado').textContent = 'S/ ' + (tarifa * cant).toFixed(2);
+    }
+
+    // Apertura de modales (preseleccionando trabajador si hay filtro activo)
+    function abrirModalTrabajo() {
+        const sel = document.getElementById('selTrabajadorDestajo');
+        sel.value = trabajadorFiltroActual ? String(trabajadorFiltroActual) : '';
+        document.getElementById('inpCantidadDestajo').value = '';
+        filtrarTarifas();
+        new bootstrap.Modal(document.getElementById('modalTrabajo')).show();
+    }
+
+    function abrirModalMovimiento() {
+        const sel = document.getElementById('selTrbMov');
+        sel.value = trabajadorFiltroActual ? String(trabajadorFiltroActual) : '';
+        new bootstrap.Modal(document.getElementById('modalMovimientoTrb')).show();
+    }
+
+    function abrirModalLiquidar() {
+        const sel = document.getElementById('selTrbLiq');
+        sel.value = trabajadorFiltroActual ? String(trabajadorFiltroActual) : '';
+        new bootstrap.Modal(document.getElementById('modalLiquidar')).show();
+    }
+
+    function abrirModalPagarLiq(btn) {
+        saldoLiqActual = parseFloat(btn.getAttribute('data-saldo') || '0');
+        document.getElementById('pgIdLiq').value = btn.getAttribute('data-id');
+        document.getElementById('pgTrabajador').textContent = btn.getAttribute('data-trab');
+        document.getElementById('pgPeriodo').textContent = btn.getAttribute('data-periodo');
+        document.getElementById('pgSaldoLabel').textContent = 'S/ ' + saldoLiqActual.toFixed(2);
+
+        const inp = document.getElementById('pgMonto');
+        inp.max = saldoLiqActual.toFixed(2);
+        inp.value = saldoLiqActual.toFixed(2);
+        new bootstrap.Modal(document.getElementById('modalPagarLiq')).show();
+    }
+
+    function llenarSaldoLiq() {
+        document.getElementById('pgMonto').value = saldoLiqActual.toFixed(2);
+    }
+
+    // Filtros en vivo de liquidaciones
+    function contarLiquidaciones() {
+        const items = document.querySelectorAll('.item-liq');
+        const c = { TODOS: items.length, PENDIENTE: 0, PARCIAL: 0, PAGADO: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('lq-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstLiq(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estLiqFiltro = btn.getAttribute('data-est');
+        filtrarLiquidaciones();
+    }
+
+    function filtrarLiquidaciones() {
+        const txt = (document.getElementById('buscarLiq').value || '').trim().toLowerCase();
+        const sMin = parseFloat(document.getElementById('liqMin').value);
+        const sMax = parseFloat(document.getElementById('liqMax').value);
+        const orden = document.getElementById('ordenLiq').value;
+
+        const cont = document.getElementById('listaTarjetasLiq');
+        const items = Array.from(cont.querySelectorAll('.item-liq'));
+
+        items.sort((a, b) => {
+            const iA = parseInt(a.getAttribute('data-idx') || '0', 10);
+            const iB = parseInt(b.getAttribute('data-idx') || '0', 10);
+            const sA = parseFloat(a.getAttribute('data-saldo') || '0');
+            const sB = parseFloat(b.getAttribute('data-saldo') || '0');
+            const nA = parseFloat(a.getAttribute('data-neto') || '0');
+            const nB = parseFloat(b.getAttribute('data-neto') || '0');
+            const nomA = (a.getAttribute('data-nombre') || '').toLowerCase();
+            const nomB = (b.getAttribute('data-nombre') || '').toLowerCase();
+            if (orden === 'saldo_desc') return sB - sA;
+            if (orden === 'neto_desc') return nB - nA;
+            if (orden === 'nombre') return nomA.localeCompare(nomB);
+            return iA - iB;
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            const s = parseFloat(el.getAttribute('data-saldo') || '0');
+
+            const okEst = (estLiqFiltro === 'TODOS' || est === estLiqFiltro);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const okMin = (isNaN(sMin) || s >= sMin);
+            const okMax = (isNaN(sMax) || s <= sMax);
+
+            const show = okEst && okTxt && okMin && okMax;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntLiqVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosLiq');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosLiq() {
+        document.getElementById('buscarLiq').value = '';
+        document.getElementById('liqMin').value = '';
+        document.getElementById('liqMax').value = '';
+        document.getElementById('ordenLiq').value = 'recientes';
+        const btn = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btn) seleccionarEstLiq(btn);
+    }
+
+    function filtrarTablaTrabajos() {
+        const val = document.getElementById('filtroLiqTrabajo').value;
+        document.querySelectorAll('.fila-trabajo').forEach(r => {
+            const est = r.getAttribute('data-liq');
+            r.style.display = (val === 'TODOS' || est === val) ? '' : 'none';
+        });
+    }
+
+    function filtrarTablaMovs() {
+        const val = document.getElementById('filtroAplicadoMov').value;
+        document.querySelectorAll('.fila-mov-trb').forEach(r => {
+            const est = r.getAttribute('data-aplicado');
+            r.style.display = (val === 'TODOS' || est === val) ? '' : 'none';
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarLiquidaciones();
+        filtrarTarifas();
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Zapatillas y Stock')}"></head>
+<body>
+<style>
+    .sf-matrix-filter-bar {
+        background: #16191F;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 16px;
+        padding: 1rem 1.15rem;
+        margin-bottom: 1.35rem;
+    }
+    .sf-matrix-card {
+        background: #16191F;
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        border-radius: 18px;
+        padding: 1.2rem;
+        margin-bottom: 1.25rem;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+    .sf-model-panel {
+        background: #0D0F12;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 14px;
+        padding: 1rem;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .sf-model-photo-stage {
+        width: 100%;
+        height: 185px;
+        border-radius: 12px;
+        background: #F3F4F6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        margin: 0.8rem 0;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .sf-model-photo-stage img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        padding: 8px;
+        cursor: pointer;
+    }
+    .sf-model-photo-empty {
+        background: #1D2129;
+        color: #F59E0B;
+        font-size: 2.5rem;
+    }
+    .sf-grid-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0 6px;
+    }
+    .sf-grid-table thead th {
+        background: transparent !important;
+        border: none !important;
+        color: #9CA3AF;
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.35rem 0.45rem;
+        text-align: center;
+    }
+    .sf-grid-table thead th:first-child {
+        text-align: left;
+        padding-left: 0.65rem;
+    }
+    .sf-grid-table tbody tr.sf-color-row {
+        background: #0D0F12;
+        transition: background 0.15s ease;
+    }
+    .sf-grid-table tbody tr.sf-color-row:hover {
+        background: #12151B;
+    }
+    .sf-grid-table tbody tr.sf-color-row td {
+        padding: 0.55rem 0.4rem;
+        vertical-align: middle;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .sf-grid-table tbody tr.sf-color-row td:first-child {
+        border-left: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: 11px 0 0 11px;
+        padding-left: 0.7rem;
+    }
+    .sf-grid-table tbody tr.sf-color-row td:last-child {
+        border-right: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: 0 11px 11px 0;
+        padding-right: 0.7rem;
+    }
+    .sf-size-box {
+        min-width: 44px;
+        height: 36px;
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.86rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: #1D2129;
+        color: #F8FAFC;
+        cursor: pointer;
+        transition: all 0.14s ease;
+    }
+    .sf-size-box:hover {
+        border-color: #F59E0B;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 10px rgba(245, 158, 11, 0.22);
+    }
+    .sf-size-box.sf-size-low {
+        background: rgba(245, 158, 11, 0.14);
+        border-color: rgba(245, 158, 11, 0.5);
+        color: #FCD34D;
+    }
+    .sf-size-box.sf-size-zero {
+        background: rgba(239, 68, 68, 0.1);
+        border-color: rgba(239, 68, 68, 0.35);
+        color: #F87171;
+    }
+    .sf-size-box.sf-size-missing {
+        background: transparent;
+        border: 1px dashed rgba(255, 255, 255, 0.12);
+        color: #6B7280;
+        font-weight: 500;
+    }
+    .sf-size-box.sf-size-missing:hover {
+        border-color: #10B981;
+        color: #10B981;
+    }
+    .sf-totals-row td {
+        padding: 0.65rem 0.4rem !important;
+        border-top: 1px solid rgba(245, 158, 11, 0.25) !important;
+        font-weight: 700;
+        font-size: 0.85rem;
+        text-align: center;
+    }
+    .sf-talla-check-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+    }
+    .sf-talla-pill {
+        position: relative;
+        cursor: pointer;
+    }
+    .sf-talla-pill input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+    }
+    .sf-talla-pill span {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        padding: 0.38rem 0.6rem;
+        border-radius: 9px;
+        background: #0D0F12;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #D1D5DB;
+        font-size: 0.83rem;
+        font-weight: 600;
+        transition: all 0.15s ease;
+    }
+    .sf-talla-pill input:checked + span {
+        background: linear-gradient(135deg, #F59E0B, #D97706);
+        border-color: #F59E0B;
+        color: #0B0D10;
+        box-shadow: 0 3px 10px rgba(245, 158, 11, 0.3);
+    }
+</style>
+
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('catalogo')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Zapatillas y Stock por Tallas')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR: TÍTULO Y BOTONES DE CREACIÓN -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <h4 class="mb-0 fw-bold">Zapatillas y Stock</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-warning" th:text="${#lists.size(modelos)}">0</strong> modelos •
+                        <strong class="text-light" th:text="${#lists.size(inventarios)}">0</strong> tallas registradas
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 justify-content-end">
+                    <button type="button" class="btn btn-outline-info btn-sm px-3" data-bs-toggle="modal" data-bs-target="#modalNuevaTalla">
+                        <i class="bi bi-rulers me-1"></i> + Talla
+                    </button>
+                    <button type="button" class="btn btn-outline-info btn-sm px-3" data-bs-toggle="modal" data-bs-target="#modalNuevoColor">
+                        <i class="bi bi-palette me-1"></i> + Color
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm px-3" onclick="abrirModalNuevoModelo()">
+                        <i class="bi bi-stars me-1"></i> + Modelo
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm px-3" onclick="abrirModalAgregarTallas(null, null, null)">
+                        <i class="bi bi-plus-lg me-1"></i> Agregar Tallas
+                    </button>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneCuadro" type="button">
+                        <i class="bi bi-table me-1"></i> Cuadro de Tallas
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneLista" type="button">
+                        <i class="bi bi-list-ul me-1"></i> Vista por Pares
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneMovimientos" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Entradas y Salidas
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- ========================================================= -->
+                <!-- PESTAÑA 1: CUADRO DE TALLAS (ESTILO MATRIZ POR MODELO)    -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade show active" id="paneCuadro">
+                    <!-- Barra superior de filtros -->
+                    <div class="sf-matrix-filter-bar">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-3">
+                                <label class="sf-filter-title d-block mb-1"><i class="bi bi-box-seam me-1 text-warning"></i>Modelo</label>
+                                <select id="matFiltroModelo" class="form-select form-select-sm" onchange="filtrarMatriz()">
+                                    <option value="">Todos los modelos</option>
+                                    <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
+                                            th:text="${mdl.codigo + ' - ' + mdl.nombre}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="sf-filter-title d-block mb-1"><i class="bi bi-palette me-1 text-warning"></i>Color</label>
+                                <select id="matFiltroColor" class="form-select form-select-sm" onchange="filtrarMatriz()">
+                                    <option value="">Todos los colores</option>
+                                    <option th:each="clr : ${colores}" th:value="${clr.idColor}" th:text="${clr.nombre}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="sf-filter-title d-block mb-1"><i class="bi bi-rulers me-1 text-warning"></i>Talla</label>
+                                <select id="matFiltroTalla" class="form-select form-select-sm" onchange="filtrarMatriz()">
+                                    <option value="">Todas</option>
+                                    <option th:each="tal : ${tallas}" th:value="${tal.idTalla}" th:text="${'Talla ' + tal.nombre}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="sf-filter-title d-block mb-1"><i class="bi bi-search me-1 text-warning"></i>Buscar</label>
+                                <input type="text" id="matBuscar" class="form-control form-control-sm" placeholder="Nombre o SKU..." oninput="filtrarMatriz()">
+                            </div>
+                            <div class="col-md-2 d-flex flex-column align-items-md-end justify-content-end">
+                                <div class="form-check form-switch mb-1">
+                                    <input class="form-check-input" type="checkbox" id="chkOcultarCeros" onchange="filtrarMatriz()">
+                                    <label class="form-check-label small text-secondary" for="chkOcultarCeros">Ocultar en 0</label>
+                                </div>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-warning text-decoration-none" onclick="limpiarFiltrosMatriz()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Limpiar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Estado vacío si no hay modelos -->
+                    <div th:if="${#lists.isEmpty(matrices)}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-box-seam fs-1 text-secondary d-block mb-2"></i>
+                            <div class="fw-semibold mb-1">Aún no tienes modelos de zapatillas</div>
+                            <div class="small text-secondary mb-3">Empieza creando tu primer modelo y luego agrega sus tallas y colores.</div>
+                            <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalNuevoModelo()">
+                                <i class="bi bi-stars me-1"></i> + Nuevo Modelo
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="sinResultadosMatriz" class="card d-none">
+                        <div class="card-body text-center text-secondary py-4">
+                            No se encontraron modelos o tallas con esos filtros.
+                        </div>
+                    </div>
+
+                    <!-- TARJETAS DE MATRIZ POR MODELO -->
+                    <div id="contenedorMatrices" class="sf-stagger">
+                        <div th:each="mtx : ${matrices}"
+                             class="sf-matrix-card item-matriz-modelo"
+                             th:attr="data-modelo=${mtx.modelo.idModelo}">
+
+                            <div class="row g-3 align-items-stretch">
+                                <!-- COLUMNA IZQUIERDA: FICHA VISUAL DEL MODELO -->
+                                <div class="col-lg-3">
+                                    <div class="sf-model-panel">
+                                        <div>
+                                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                                <div>
+                                                    <div class="fw-bold text-white fs-6 lh-sm" th:text="${mtx.modelo.nombre}">Modelo</div>
+                                                    <div class="small text-warning fw-semibold mt-1" th:text="${'Ref: ' + mtx.modelo.codigo}">Ref</div>
+                                                </div>
+                                                <button type="button"
+                                                        class="btn btn-outline-info btn-sm py-0 px-2 flex-shrink-0"
+                                                        th:attr="data-id=${mtx.modelo.idModelo},
+                                                                 data-cod=${mtx.modelo.codigo},
+                                                                 data-nom=${mtx.modelo.nombre},
+                                                                 data-desc=${mtx.modelo.descripcion != null ? mtx.modelo.descripcion : ''},
+                                                                 data-precio=${mtx.modelo.precioBase},
+                                                                 data-img=${mtx.modelo.imagenUrl != null ? mtx.modelo.imagenUrl : ''}"
+                                                        onclick="abrirModalEditarModelo(this)"
+                                                        title="Editar modelo, precio o foto">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+                                            </div>
+
+                                            <div class="small text-secondary mt-1"
+                                                 th:if="${mtx.modelo.descripcion != null and !#strings.isEmpty(mtx.modelo.descripcion)}"
+                                                 th:text="${mtx.modelo.descripcion}"></div>
+
+                                            <div class="sf-model-photo-stage"
+                                                 th:classappend="${mtx.modelo.imagenUrl == null or #strings.isEmpty(mtx.modelo.imagenUrl) ? 'sf-model-photo-empty' : ''}">
+                                                <img th:if="${mtx.modelo.imagenUrl != null and !#strings.isEmpty(mtx.modelo.imagenUrl)}"
+                                                     th:src="${mtx.modelo.imagenUrl}"
+                                                     th:alt="${mtx.modelo.nombre}"
+                                                     class="sf-thumb" style="border: none; border-radius: 0;">
+                                                <i th:if="${mtx.modelo.imagenUrl == null or #strings.isEmpty(mtx.modelo.imagenUrl)}"
+                                                   class="bi bi-box-seam-fill"></i>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <div class="d-flex justify-content-between align-items-center py-1 border-top border-secondary border-opacity-25 small">
+                                                <span class="text-secondary">Stock total</span>
+                                                <strong class="fs-6 text-success" th:text="${mtx.totalModelo + ' pares'}">0 pares</strong>
+                                            </div>
+                                            <div class="d-flex justify-content-between align-items-center py-1 small">
+                                                <span class="text-secondary">Precio base</span>
+                                                <strong class="text-white" th:text="${'S/ ' + #numbers.formatDecimal(mtx.modelo.precioBase, 1, 2)}">S/ 0.00</strong>
+                                            </div>
+                                            <div class="d-flex justify-content-between align-items-center py-1 small mb-2">
+                                                <span class="text-secondary">Colores activos</span>
+                                                <strong class="text-warning" th:text="${mtx.totalColores}">0</strong>
+                                            </div>
+
+                                            <button type="button" class="btn btn-outline-info btn-sm w-100"
+                                                    th:attr="data-modelo=${mtx.modelo.idModelo}"
+                                                    onclick="abrirModalAgregarTallas(this.getAttribute('data-modelo'), null, null)">
+                                                <i class="bi bi-plus-circle me-1"></i> Agregar tallas / color
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- COLUMNA DERECHA: MATRIZ COLOR x TALLAS -->
+                                <div class="col-lg-9 d-flex flex-column justify-content-between">
+                                    <!-- Si el modelo todavía no tiene tallas -->
+                                    <div th:if="${#lists.isEmpty(mtx.filas)}"
+                                         class="h-100 d-flex flex-column align-items-center justify-content-center text-center p-4 rounded-3"
+                                         style="background: #0D0F12; border: 1px dashed rgba(255,255,255,0.12);">
+                                        <i class="bi bi-rulers fs-2 text-warning opacity-75 mb-2"></i>
+                                        <div class="fw-semibold mb-1">Este modelo aún no tiene tallas ni colores</div>
+                                        <div class="small text-secondary mb-3">Agrega su primera corrida de tallas para controlar el stock en este cuadro.</div>
+                                        <button type="button" class="btn btn-success btn-sm px-3"
+                                                th:attr="data-modelo=${mtx.modelo.idModelo}"
+                                                onclick="abrirModalAgregarTallas(this.getAttribute('data-modelo'), null, null)">
+                                            <i class="bi bi-plus-lg me-1"></i> Agregar Tallas a este Modelo
+                                        </button>
+                                    </div>
+
+                                    <!-- Tabla Matriz de Stock -->
+                                    <div th:unless="${#lists.isEmpty(mtx.filas)}">
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 px-1">
+                                            <div class="small text-secondary">
+                                                <i class="bi bi-hand-index-thumb text-warning me-1"></i>
+                                                Haz clic en cualquier número para <strong>sumar o restar pares</strong> de esa talla.
+                                            </div>
+                                            <div class="d-flex gap-3 small text-secondary" style="font-size: 0.72rem;">
+                                                <span><i class="bi bi-square-fill text-light opacity-50 me-1"></i>Normal</span>
+                                                <span><i class="bi bi-square-fill text-warning me-1"></i>Stock bajo</span>
+                                                <span><i class="bi bi-square-fill text-danger me-1"></i>Agotado (0)</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="table-responsive">
+                                            <table class="sf-grid-table">
+                                                <thead>
+                                                <tr>
+                                                    <th style="min-width: 175px;">Color</th>
+                                                    <th style="min-width: 85px;">Precio</th>
+                                                    <th th:each="tal : ${mtx.tallas}"
+                                                        class="col-talla-hdr"
+                                                        th:attr="data-talla=${tal.idTalla}"
+                                                        th:text="${tal.nombre}">38</th>
+                                                    <th style="min-width: 65px;">Total</th>
+                                                </tr>
+                                                </thead>
+                                                <tbody>
+                                                <tr th:each="fil : ${mtx.filas}"
+                                                    class="sf-color-row fila-matriz-color"
+                                                    th:attr="data-color=${fil.color.idColor},
+                                                             data-total=${fil.totalColor}">
+                                                    <!-- Color + miniatura -->
+                                                    <td>
+                                                        <div class="d-flex align-items-center gap-2">
+                                                            <img th:if="${fil.imagenUrl != null and !#strings.isEmpty(fil.imagenUrl)}"
+                                                                 th:src="${fil.imagenUrl}"
+                                                                 th:alt="${mtx.modelo.nombre + ' - ' + fil.color.nombre}"
+                                                                 class="sf-thumb" style="width: 38px; height: 38px; background: #F3F4F6; padding: 2px;">
+                                                            <span th:if="${fil.imagenUrl == null or #strings.isEmpty(fil.imagenUrl)}"
+                                                                  class="sf-thumb-placeholder" style="width: 38px; height: 38px;">
+                                                                <i class="bi bi-image"></i>
+                                                            </span>
+                                                            <div>
+                                                                <div class="d-flex align-items-center gap-1">
+                                                                    <span class="sf-swatch" style="width: 12px; height: 12px;" th:styleappend="${fil.color.estiloSwatch}"></span>
+                                                                    <span class="fw-semibold small text-white" th:text="${fil.color.nombre}">Color</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+
+                                                    <!-- Precio -->
+                                                    <td class="text-center small fw-semibold text-success text-nowrap"
+                                                        th:text="${'S/ ' + #numbers.formatDecimal(fil.precioReferencia, 1, 2)}">S/ 0.00</td>
+
+                                                    <!-- Celdas por talla -->
+                                                    <td th:each="cel : ${fil.celdas}"
+                                                        class="text-center col-talla-cell"
+                                                        th:attr="data-talla=${cel.idTalla}, data-stock=${cel.existe ? cel.stock : -1}">
+
+                                                        <!-- Si existe la variante: clic abre Mover Stock -->
+                                                        <button th:if="${cel.existe}"
+                                                                type="button"
+                                                                class="sf-size-box"
+                                                                th:classappend="${cel.agotado ? 'sf-size-zero' : (cel.stockBajo ? 'sf-size-low' : '')}"
+                                                                th:attr="data-id=${cel.idVariante},
+                                                                         data-label=${cel.sku + ' — ' + mtx.modelo.nombre + ' Talla ' + cel.nombreTalla + ' ' + fil.color.nombre + ' (Actual: ' + cel.stock + ' pares)'}"
+                                                                onclick="abrirModalStock(this)"
+                                                                th:title="${'SKU: ' + cel.sku + ' | Mínimo: ' + cel.stockMinimo + ' | Clic para ajustar stock'}"
+                                                                th:text="${cel.stock}">0</button>
+
+                                                        <!-- Si falta esa talla en este color: clic abre Agregar Tallas precargado -->
+                                                        <button th:unless="${cel.existe}"
+                                                                type="button"
+                                                                class="sf-size-box sf-size-missing"
+                                                                th:attr="data-modelo=${mtx.modelo.idModelo},
+                                                                         data-color=${fil.color.idColor},
+                                                                         data-talla=${cel.idTalla}"
+                                                                onclick="abrirModalAgregarTallas(this.getAttribute('data-modelo'), this.getAttribute('data-color'), this.getAttribute('data-talla'))"
+                                                                th:title="${'Agregar talla ' + cel.nombreTalla + ' en color ' + fil.color.nombre}">+</button>
+                                                    </td>
+
+                                                    <!-- Total de esta fila/color -->
+                                                    <td class="text-center fw-bold text-white" th:text="${fil.totalColor}">0</td>
+                                                </tr>
+                                                </tbody>
+                                                <tfoot>
+                                                <tr class="sf-totals-row">
+                                                    <td class="text-start ps-2 text-warning">Totales</td>
+                                                    <td></td>
+                                                    <td th:each="tot, tStat : ${mtx.totalesPorTalla}"
+                                                        class="col-talla-foot text-light"
+                                                        th:attr="data-talla=${mtx.tallas[tStat.index].idTalla}"
+                                                        th:text="${tot}">0</td>
+                                                    <td class="text-success fs-6" th:text="${mtx.totalModelo}">0</td>
+                                                </tr>
+                                                </tfoot>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================================= -->
+                <!-- PESTAÑA 2: VISTA POR PARES (TARJETAS HORIZONTALES)        -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade" id="paneLista">
+                    <div class="mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="sf-orders-search" style="max-width: 380px;">
+                            <i class="bi bi-search"></i>
+                            <input type="text" id="buscarListaPares" placeholder="Buscar por modelo, SKU, talla o color..." oninput="filtrarListaPares()">
+                        </div>
+                        <span class="small text-secondary" th:text="${#lists.size(inventarios) + ' combinaciones registradas'}"></span>
+                    </div>
+
+                    <div id="listaTarjetasCatalogo" class="sf-stagger">
+                        <div th:each="inv : ${inventarios}"
+                             th:with="estadoStock=${inv.stockActual == 0 ? 'AGOTADO' : (inv.stockActual <= inv.stockMinimo ? 'BAJO' : 'OK')}"
+                             class="sf-order-card item-catalogo-lista">
+
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                    <div class="sf-order-thumb-box"
+                                         th:classappend="${inv.variante.imagenEfectiva == null ? 'sf-order-thumb-empty' : ''}">
+                                        <img th:if="${inv.variante.imagenEfectiva != null}"
+                                             th:src="${inv.variante.imagenEfectiva}"
+                                             th:alt="${inv.variante.modelo.nombre + ' T' + inv.variante.talla.nombre}"
+                                             class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                        <i th:if="${inv.variante.imagenEfectiva == null}" class="bi bi-box-seam-fill"></i>
+                                    </div>
+
+                                    <div>
+                                        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                            <span class="fw-bold fs-6 text-white"
+                                                  th:text="${inv.variante.modelo.nombre + ' — Talla ' + inv.variante.talla.nombre}"></span>
+                                            <span class="small text-warning fw-semibold" th:text="${inv.variante.codigoSku}"></span>
+                                        </div>
+
+                                        <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                            <span class="badge bg-secondary bg-opacity-25 text-light d-inline-flex align-items-center gap-1">
+                                                <span class="sf-swatch" style="width: 12px; height: 12px;" th:styleappend="${inv.variante.color.estiloSwatch}"></span>
+                                                <span th:text="${inv.variante.color.nombre}"></span>
+                                            </span>
+
+                                            <span class="text-secondary">
+                                                Disponibles: <strong class="text-white" th:text="${inv.stockActual + ' pares'}"></strong>
+                                                <span class="opacity-75" th:text="${'(mín. ' + inv.stockMinimo + ')'}"></span>
+                                            </span>
+
+                                            <span th:if="${estadoStock == 'AGOTADO'}" class="badge bg-danger bg-opacity-25 text-danger">Agotado</span>
+                                            <span th:if="${estadoStock == 'BAJO'}" class="badge bg-warning bg-opacity-25 text-warning">Stock bajo</span>
+                                            <span th:if="${estadoStock == 'OK'}" class="badge bg-success bg-opacity-25 text-success">Disponible</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center flex-wrap gap-4">
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Precio Venta</div>
+                                        <div class="sf-metric-value text-success"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(inv.variante.precioEfectivo, 1, 2)}"></div>
+                                    </div>
+
+                                    <button type="button" class="btn btn-outline-info btn-sm px-3"
+                                            th:attr="data-id=${inv.variante.idVariante},
+                                                     data-label=${inv.variante.codigoSku + ' — ' + inv.variante.modelo.nombre + ' Talla ' + inv.variante.talla.nombre + ' ' + inv.variante.color.nombre + ' (Actual: ' + inv.stockActual + ' pares)'}"
+                                            onclick="abrirModalStock(this)">
+                                        <i class="bi bi-arrow-left-right me-1"></i> Stock
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================================= -->
+                <!-- PESTAÑA 3: ENTRADAS Y SALIDAS (HISTORIAL)                 -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade" id="paneMovimientos">
+                    <div class="card">
+                        <div class="card-header fw-semibold">Últimas 20 Entradas y Salidas de Zapatillas</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Zapatilla / SKU</th>
+                                    <th>Movimiento</th>
+                                    <th class="text-center">Pares</th>
+                                    <th class="text-center">Stock Ant. → Nuevo</th>
+                                    <th>Motivo</th>
+                                    <th>Usuario</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(movimientos)}">
+                                    <td colspan="7" class="text-center text-secondary py-4">Sin movimientos registrados todavía.</td>
+                                </tr>
+                                <tr th:each="mov : ${movimientos}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(mov.fecha, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="small">
+                                        <div class="fw-semibold" th:text="${mov.variante.modelo.nombre + ' T' + mov.variante.talla.nombre + ' ' + mov.variante.color.nombre}"></div>
+                                        <div class="text-warning" th:text="${mov.variante.codigoSku}"></div>
+                                    </td>
+                                    <td>
+                                        <span class="badge"
+                                              th:classappend="${#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? 'bg-success bg-opacity-25 text-success' : 'bg-danger bg-opacity-25 text-danger'}"
+                                              th:text="${#strings.replace(mov.tipoMovimiento, '_', ' ')}"></span>
+                                    </td>
+                                    <td class="text-center fw-bold"
+                                        th:classappend="${#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? 'text-success' : 'text-danger'}"
+                                        th:text="${(#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? '+' : '-') + mov.cantidad}"></td>
+                                    <td class="text-center small" th:text="${mov.stockAnterior + ' → ' + mov.stockNuevo}"></td>
+                                    <td class="small text-secondary" th:text="${mov.motivo}"></td>
+                                    <td class="small" th:text="${mov.usuario.nombreUsuario}"></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL 1: AGREGAR NUEVAS TALLAS AL SISTEMA (INDIVIDUAL O RANGO) -->
+<div class="modal fade" id="modalNuevaTalla" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(245,158,11,0.3); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-rulers text-warning me-2"></i>Agregar Tallas Disponibles
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/catalogo/tallas}" method="post">
+                <div class="modal-body">
+                    <div class="small text-secondary mb-3">
+                        Tallas actuales en tu taller:
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <span th:each="tal : ${tallas}"
+                                  class="badge bg-dark border border-secondary border-opacity-50 text-light"
+                                  th:text="${tal.nombre}">38</span>
+                        </div>
+                    </div>
+
+                    <div class="p-3 rounded-3 mb-3" style="background: #0D0F12; border: 1px solid rgba(255,255,255,0.08);">
+                        <div class="small fw-semibold text-warning mb-2">Opción A: Agregar una sola talla</div>
+                        <input type="text" name="nombre" id="inpTallaUnica" class="form-control form-control-sm"
+                               placeholder="Ej. 44, 35.5, 28, S, M..." maxlength="10">
+                    </div>
+
+                    <div class="p-3 rounded-3" style="background: #0D0F12; border: 1px solid rgba(255,255,255,0.08);">
+                        <div class="small fw-semibold text-success mb-2">Opción B: Agregar varias tallas seguidas (rango)</div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small">Desde la talla</label>
+                                <input type="number" name="rangoDesde" min="15" max="60" class="form-control form-control-sm" placeholder="Ej. 26">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small">Hasta la talla</label>
+                                <input type="number" name="rangoHasta" min="15" max="60" class="form-control form-control-sm" placeholder="Ej. 34">
+                            </div>
+                        </div>
+                        <div class="form-text mt-1">Si llenas el rango, se crearán todas las tallas intermedias automáticamente.</div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Tallas</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: AGREGAR TALLAS Y COLOR A UN MODELO (SELECCIÓN MÚLTIPLE DE TALLAS) -->
+<div class="modal fade" id="modalAgregarTallas" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold text-success">
+                    <i class="bi bi-plus-circle me-2"></i>Agregar Tallas y Color a un Modelo
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/catalogo/variantes}" method="post" enctype="multipart/form-data">
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label small">Modelo</label>
+                            <select name="idModelo" id="varModelo" class="form-select form-select-sm" required>
+                                <option value="">-- Selecciona modelo --</option>
+                                <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
+                                        th:text="${mdl.codigo + ' - ' + mdl.nombre}"></option>
+                            </select>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small">Color</label>
+                            <select name="idColor" id="varColor" class="form-select form-select-sm" required>
+                                <option value="">-- Color --</option>
+                                <option th:each="clr : ${colores}" th:value="${clr.idColor}" th:text="${clr.nombre}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Selección múltiple de tallas -->
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <label class="form-label small mb-0">Elige una o varias tallas</label>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-link btn-sm p-0 text-warning text-decoration-none" onclick="marcarTodasTallas(true)">Todas</button>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-secondary text-decoration-none" onclick="marcarTodasTallas(false)">Ninguna</button>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none"
+                                        data-bs-dismiss="modal" data-bs-toggle="modal" data-bs-target="#modalNuevaTalla">+ Nueva talla</button>
+                            </div>
+                        </div>
+                        <div class="sf-talla-check-grid p-2 rounded-3" style="background: #0D0F12; border: 1px solid rgba(255,255,255,0.08);">
+                            <label th:each="tal : ${tallas}" class="sf-talla-pill">
+                                <input type="checkbox" name="tallaIds" class="chk-talla-var" th:value="${tal.idTalla}">
+                                <span th:text="${tal.nombre}">38</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-4">
+                            <label class="form-label small">Precio Venta (S/)</label>
+                            <input type="number" step="0.01" min="0" name="precioVenta" class="form-control form-control-sm" placeholder="Precio base">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small">Stock Inicial</label>
+                            <input type="number" min="0" name="stockInicial" value="0" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small">Aviso Mínimo</label>
+                            <input type="number" min="0" name="stockMinimo" value="5" class="form-control form-control-sm" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small">Foto de este color (opcional)</label>
+                        <input type="file" name="imagen" accept="image/png,image/jpeg,image/webp" class="form-control form-control-sm">
+                    </div>
+
+                    <div class="small text-secondary">
+                        <i class="bi bi-info-circle text-warning me-1"></i>
+                        El código SKU se genera solo por cada talla. Si marcas varias tallas, todas comparten el mismo color, precio y foto.
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Guardar Tallas</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 3: MOVER STOCK (SUMAR / RESTAR PARES) -->
+<div class="modal fade" id="modalAjustarStock" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold"><i class="bi bi-arrow-left-right text-warning me-2"></i>Sumar o Restar Stock</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/catalogo/movimientos}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idVariante" id="movIdVariante">
+                    <div class="p-2 px-3 rounded mb-3 small fw-semibold text-warning"
+                         style="background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.25);"
+                         id="movLabelVariante">Zapatilla</div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label small">¿Qué movimiento harás?</label>
+                            <select name="tipoMovimiento" class="form-select form-select-sm" required>
+                                <option value="ENTRADA_PRODUCCION">➕ Ingreso del taller (sumar)</option>
+                                <option value="ENTRADA_AJUSTE">📦 Ajuste / conteo físico (sumar)</option>
+                                <option value="SALIDA_AJUSTE">➖ Salida / ajuste (restar)</option>
+                            </select>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small">Cantidad (pares)</label>
+                            <input type="number" name="cantidad" min="1" value="1" class="form-control form-control-sm" required>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label small">Nota / Motivo (opcional)</label>
+                        <input type="text" name="motivo" class="form-control form-control-sm" placeholder="Ej. Conteo físico de almacén">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Aplicar Cambio</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 4: CREAR / EDITAR MODELO -->
+<div class="modal fade" id="modalNuevoModelo" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold" id="tituloModalModelo">
+                    <i class="bi bi-stars text-warning me-2"></i>Registrar Nuevo Modelo
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/catalogo/modelos}" method="post" enctype="multipart/form-data">
+                <div class="modal-body">
+                    <input type="hidden" name="idModelo" id="mdlId">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-5">
+                            <label class="form-label small">Código</label>
+                            <input type="text" name="codigo" id="mdlCodigo" class="form-control form-control-sm" placeholder="Ej. MOD-005" required maxlength="30">
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label small">Precio Base (S/)</label>
+                            <input type="number" step="0.01" min="0" name="precioBase" id="mdlPrecio" class="form-control form-control-sm" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Nombre del modelo</label>
+                        <input type="text" name="nombre" id="mdlNombre" class="form-control form-control-sm" placeholder="Ej. Urban Runner Pro" required maxlength="100">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Descripción (opcional)</label>
+                        <input type="text" name="descripcion" id="mdlDesc" class="form-control form-control-sm" placeholder="Ej. Capellada malla respirable, suela EVA" maxlength="500">
+                    </div>
+
+                    <!-- Vista previa de foto actual / nueva -->
+                    <div id="wrapPreviewFotoModelo" class="d-none mb-2">
+                        <div class="p-2 rounded-3 d-flex align-items-center justify-content-between gap-3"
+                             style="background: #0D0F12; border: 1px solid rgba(255,255,255,0.08);">
+                            <div class="d-flex align-items-center gap-2">
+                                <img id="imgPreviewModelo" src="" alt="Vista previa"
+                                     style="width: 54px; height: 54px; object-fit: contain; background: #F3F4F6; border-radius: 8px; padding: 3px;">
+                                <div class="small text-secondary" id="txtPreviewModelo">Foto actual del modelo</div>
+                            </div>
+                            <div class="form-check mb-0" id="wrapQuitarFoto">
+                                <input class="form-check-input" type="checkbox" name="quitarImagen" value="true" id="chkQuitarImagen">
+                                <label class="form-check-label small text-danger" for="chkQuitarImagen">Quitar foto</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small" id="lblFotoModelo">Foto principal del modelo (opcional)</label>
+                        <input type="file" name="imagen" id="mdlImagen" accept="image/png,image/jpeg,image/webp"
+                               class="form-control form-control-sm" onchange="previsualizarFotoModelo(this)">
+                    </div>
+
+                    <!-- Opción solo visible al editar -->
+                    <div id="wrapActualizarPrecioVar" class="d-none p-2 px-3 rounded-3"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" name="actualizarPrecioVariantes" value="true" id="chkActPrecioVar">
+                            <label class="form-check-label small" for="chkActPrecioVar">
+                                Aplicar este precio base a <strong>todas las tallas</strong> de este modelo (reemplaza precios personalizados).
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4" id="btnGuardarModelo">Guardar Modelo</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 5: NUEVO COLOR (1, 2 o 3 TONOS) -->
+<div class="modal fade" id="modalNuevoColor" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold"><i class="bi bi-palette text-warning me-2"></i>Nuevo Color / Combinación</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/catalogo/colores}" method="post">
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label small">Nombre del color</label>
+                            <input type="text" name="nombre" class="form-control form-control-sm" placeholder="Ej. Negro / Dorado" required>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small">Cantidad de tonos</label>
+                            <select name="cantidadTonos" id="selTonos" class="form-select form-select-sm" onchange="actualizarTonos()">
+                                <option value="1">1 tono</option>
+                                <option value="2">2 tonos</option>
+                                <option value="3">3 tonos</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-4">
+                            <label class="form-label small">Tono 1</label>
+                            <input type="color" name="hex1" value="#111827" class="form-control form-control-color w-100">
+                        </div>
+                        <div class="col-4 d-none" id="wrapHex2">
+                            <label class="form-label small">Tono 2</label>
+                            <input type="color" name="hex2" value="#F59E0B" class="form-control form-control-color w-100">
+                        </div>
+                        <div class="col-4 d-none" id="wrapHex3">
+                            <label class="form-label small">Tono 3</label>
+                            <input type="color" name="hex3" value="#FFFFFF" class="form-control form-control-color w-100">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Color</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    function filtrarMatriz() {
+        const modSel = document.getElementById('matFiltroModelo').value;
+        const colSel = document.getElementById('matFiltroColor').value;
+        const talSel = document.getElementById('matFiltroTalla').value;
+        const txt = (document.getElementById('matBuscar').value || '').trim().toLowerCase();
+        const ocultarCeros = document.getElementById('chkOcultarCeros').checked;
+
+        const cards = document.querySelectorAll('.item-matriz-modelo');
+        let cardsVisibles = 0;
+
+        cards.forEach(card => {
+            const idMod = card.getAttribute('data-modelo');
+            const okMod = (!modSel || idMod === modSel);
+            const okTxt = (!txt || card.textContent.toLowerCase().includes(txt));
+
+            // Filtrar columnas por talla seleccionada
+            card.querySelectorAll('.col-talla-hdr, .col-talla-cell, .col-talla-foot').forEach(el => {
+                const tId = el.getAttribute('data-talla');
+                el.style.display = (!talSel || tId === talSel) ? '' : 'none';
+            });
+
+            // Filtrar filas por color y por stock en 0
+            const filas = card.querySelectorAll('.fila-matriz-color');
+            let filasVisibles = 0;
+            filas.forEach(fila => {
+                const cId = fila.getAttribute('data-color');
+                const okCol = (!colSel || cId === colSel);
+
+                let tieneStockVisible = true;
+                if (ocultarCeros) {
+                    if (talSel) {
+                        const celda = fila.querySelector(`.col-talla-cell[data-talla="${talSel}"]`);
+                        const st = celda ? parseInt(celda.getAttribute('data-stock') || '-1', 10) : -1;
+                        tieneStockVisible = st > 0;
+                    } else {
+                        const tot = parseInt(fila.getAttribute('data-total') || '0', 10);
+                        tieneStockVisible = tot > 0;
+                    }
+                } else if (talSel) {
+                    const celda = fila.querySelector(`.col-talla-cell[data-talla="${talSel}"]`);
+                    tieneStockVisible = celda !== null;
+                }
+
+                const showFila = okCol && tieneStockVisible;
+                fila.style.display = showFila ? '' : 'none';
+                if (showFila) filasVisibles++;
+            });
+
+            const tieneFilasOriginales = filas.length > 0;
+            const hayFiltroInterno = Boolean(colSel || talSel || ocultarCeros);
+            const mostrarCard = okMod && okTxt && (!hayFiltroInterno || (tieneFilasOriginales && filasVisibles > 0));
+
+            card.style.display = mostrarCard ? '' : 'none';
+            if (mostrarCard) cardsVisibles++;
+        });
+
+        const sinRes = document.getElementById('sinResultadosMatriz');
+        if (sinRes) sinRes.classList.toggle('d-none', cardsVisibles > 0 || cards.length === 0);
+    }
+
+    function limpiarFiltrosMatriz() {
+        document.getElementById('matFiltroModelo').value = '';
+        document.getElementById('matFiltroColor').value = '';
+        document.getElementById('matFiltroTalla').value = '';
+        document.getElementById('matBuscar').value = '';
+        document.getElementById('chkOcultarCeros').checked = false;
+        filtrarMatriz();
+    }
+
+    function filtrarListaPares() {
+        const txt = (document.getElementById('buscarListaPares').value || '').trim().toLowerCase();
+        document.querySelectorAll('.item-catalogo-lista').forEach(el => {
+            el.style.display = (!txt || el.textContent.toLowerCase().includes(txt)) ? '' : 'none';
+        });
+    }
+
+    function abrirModalAgregarTallas(idModelo, idColor, idTalla) {
+        document.getElementById('varModelo').value = idModelo || '';
+        document.getElementById('varColor').value = idColor || '';
+        document.querySelectorAll('.chk-talla-var').forEach(chk => {
+            chk.checked = (idTalla && chk.value === String(idTalla));
+        });
+        new bootstrap.Modal(document.getElementById('modalAgregarTallas')).show();
+    }
+
+    function marcarTodasTallas(estado) {
+        document.querySelectorAll('.chk-talla-var').forEach(chk => chk.checked = estado);
+    }
+
+    function abrirModalStock(btn) {
+        document.getElementById('movIdVariante').value = btn.getAttribute('data-id');
+        document.getElementById('movLabelVariante').textContent = btn.getAttribute('data-label');
+        new bootstrap.Modal(document.getElementById('modalAjustarStock')).show();
+    }
+
+    function actualizarTonos() {
+        const n = parseInt(document.getElementById('selTonos').value, 10);
+        document.getElementById('wrapHex2').classList.toggle('d-none', n < 2);
+        document.getElementById('wrapHex3').classList.toggle('d-none', n < 3);
+    }
+
+    function abrirModalNuevoModelo() {
+        document.getElementById('tituloModalModelo').innerHTML = '<i class="bi bi-stars text-warning me-2"></i>Registrar Nuevo Modelo';
+        document.getElementById('btnGuardarModelo').textContent = 'Guardar Modelo';
+        document.getElementById('mdlId').value = '';
+        document.getElementById('mdlCodigo').value = '';
+        document.getElementById('mdlNombre').value = '';
+        document.getElementById('mdlDesc').value = '';
+        document.getElementById('mdlPrecio').value = '';
+        document.getElementById('mdlImagen').value = '';
+        document.getElementById('chkQuitarImagen').checked = false;
+        document.getElementById('chkActPrecioVar').checked = false;
+
+        document.getElementById('lblFotoModelo').textContent = 'Foto principal del modelo (opcional)';
+        document.getElementById('wrapPreviewFotoModelo').classList.add('d-none');
+        document.getElementById('wrapActualizarPrecioVar').classList.add('d-none');
+
+        new bootstrap.Modal(document.getElementById('modalNuevoModelo')).show();
+    }
+
+    function abrirModalEditarModelo(btn) {
+        const imgUrl = btn.getAttribute('data-img') || '';
+
+        document.getElementById('tituloModalModelo').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Modelo';
+        document.getElementById('btnGuardarModelo').textContent = 'Actualizar Modelo';
+        document.getElementById('mdlId').value = btn.getAttribute('data-id');
+        document.getElementById('mdlCodigo').value = btn.getAttribute('data-cod');
+        document.getElementById('mdlNombre').value = btn.getAttribute('data-nom');
+        document.getElementById('mdlDesc').value = btn.getAttribute('data-desc');
+        document.getElementById('mdlPrecio').value = btn.getAttribute('data-precio');
+        document.getElementById('mdlImagen').value = '';
+        document.getElementById('chkQuitarImagen').checked = false;
+        document.getElementById('chkActPrecioVar').checked = false;
+
+        document.getElementById('lblFotoModelo').textContent = 'Cambiar foto del modelo (déjalo vacío para conservar la actual)';
+        document.getElementById('wrapActualizarPrecioVar').classList.remove('d-none');
+
+        const wrapPrev = document.getElementById('wrapPreviewFotoModelo');
+        const wrapQuitar = document.getElementById('wrapQuitarFoto');
+        if (imgUrl) {
+            document.getElementById('imgPreviewModelo').src = imgUrl;
+            document.getElementById('txtPreviewModelo').textContent = 'Foto actual del modelo';
+            wrapQuitar.classList.remove('d-none');
+            wrapPrev.classList.remove('d-none');
+        } else {
+            wrapPrev.classList.add('d-none');
+        }
+
+        new bootstrap.Modal(document.getElementById('modalNuevoModelo')).show();
+    }
+
+    function previsualizarFotoModelo(input) {
+        if (input.files && input.files[0]) {
+            const url = URL.createObjectURL(input.files[0]);
+            document.getElementById('imgPreviewModelo').src = url;
+            document.getElementById('txtPreviewModelo').textContent = 'Nueva foto seleccionada';
+            document.getElementById('chkQuitarImagen').checked = false;
+            document.getElementById('wrapQuitarFoto').classList.add('d-none');
+            document.getElementById('wrapPreviewFotoModelo').classList.remove('d-none');
+        }
+    }
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

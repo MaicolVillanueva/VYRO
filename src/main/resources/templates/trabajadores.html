@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Trabajadores y Tarifas')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('trabajadores')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Personal del Taller y Tarifas de Pago')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Trabajadores</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntTrbVisibles" th:text="${#lists.size(trabajadores)}">0</strong> personas
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarTrabajador"
+                               placeholder="Buscar por nombre, DNI, área o especialidad..."
+                               oninput="filtrarTrabajadores()">
+                    </div>
+
+                    <button type="button" class="btn btn-primary btn-sm px-3 d-flex align-items-center gap-1"
+                            onclick="abrirModalTarifa(null)">
+                        <i class="bi bi-cash-coin"></i> + Asignar Tarifa
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm px-3 d-flex align-items-center gap-1"
+                            onclick="abrirModalNuevoTrabajador()">
+                        <i class="bi bi-person-plus-fill"></i> Nuevo Trabajador
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs DEL EQUIPO -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Personal activo en taller</div>
+                                <div class="fs-4 fw-bold text-white" th:text="${#lists.size(trabajadoresActivos)}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-secondary bg-opacity-25 text-light"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-people-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Activos sin tarifa asignada</div>
+                                <div class="fs-4 fw-bold text-warning" id="kpiSinTarifa">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-exclamation-circle-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Tarifas vigentes configuradas</div>
+                                <div class="fs-4 fw-bold text-success" id="kpiTarifasVigentes">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-25 text-success"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-tags-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneEquipo" type="button">
+                        <i class="bi bi-person-badge me-1"></i> Equipo del Taller
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneTarifas" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Historial de Tarifas
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: DIRECTORIO DE TRABAJADORES -->
+                <div class="tab-pane fade show active" id="paneEquipo">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="sf-filter-title">Estado del Personal</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-filtro="TODOS" onclick="seleccionarFiltroTrb(this)">
+                                        <span>Todos</span>
+                                        <span class="sf-chip-count" id="tf-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="ACTIVO" onclick="seleccionarFiltroTrb(this)">
+                                        <span>Activos</span>
+                                        <span class="sf-chip-count" id="tf-ACTIVO">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="SIN_TARIFA" onclick="seleccionarFiltroTrb(this)">
+                                        <span>Sin tarifa</span>
+                                        <span class="sf-chip-count" id="tf-SIN_TARIFA">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-filtro="INACTIVO" onclick="seleccionarFiltroTrb(this)">
+                                        <span>Inactivos</span>
+                                        <span class="sf-chip-count" id="tf-INACTIVO">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Área del Taller</div>
+                                    <select id="filtroAreaTrb" class="form-select form-select-sm" onchange="filtrarTrabajadores()">
+                                        <option value="">Todas las áreas</option>
+                                        <option th:each="ar : ${areas}" th:value="${ar.idArea}" th:text="${ar.nombre}"></option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Ordenar por</div>
+                                    <select id="ordenTrabajadores" class="form-select form-select-sm" onchange="filtrarTrabajadores()">
+                                        <option value="nombre">Nombre A-Z</option>
+                                        <option value="area">Área del taller</option>
+                                        <option value="ingreso_desc">Ingreso más reciente</option>
+                                        <option value="ingreso_asc">Mayor antigüedad</option>
+                                    </select>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosTrb()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE TRABAJADORES -->
+                        <div class="col-lg-9">
+                            <div th:if="${#lists.isEmpty(trabajadores)}" class="card">
+                                <div class="card-body text-center py-5">
+                                    <i class="bi bi-person-badge fs-1 text-secondary d-block mb-2"></i>
+                                    <div class="fw-semibold mb-1">Aún no hay trabajadores registrados</div>
+                                    <div class="small text-secondary mb-3">Registra a tus operarios y configura sus tarifas por par, docena o semanal.</div>
+                                    <button type="button" class="btn btn-success btn-sm" onclick="abrirModalNuevoTrabajador()">
+                                        <i class="bi bi-person-plus-fill me-1"></i> Nuevo Trabajador
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="sinResultadosTrb" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No se encontraron trabajadores con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaTarjetasTrabajadores" class="sf-stagger">
+                                <div th:each="trb : ${trabajadores}"
+                                     class="sf-order-card item-trabajador"
+                                     th:classappend="${!trb.estado ? 'opacity-50' : ''}"
+                                     th:attr="data-activo=${trb.estado},
+                                              data-sintarifa=${#lists.isEmpty(trb.tarifasActivas)},
+                                              data-area=${trb.area != null ? trb.area.idArea : ''},
+                                              data-area-nom=${trb.area != null ? trb.area.nombre : ''},
+                                              data-nombre=${trb.nombreCompleto},
+                                              data-ingreso=${trb.fechaIngreso != null ? #temporals.format(trb.fechaIngreso, 'yyyy-MM-dd') : ''}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: AVATAR + INFO PERSONAL + TARIFAS -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                            <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                                 style="width: 56px; height: 56px; border-radius: 14px; font-weight: 800; font-size: 1.25rem;"
+                                                 th:text="${trb.nombres != null and !#strings.isEmpty(trb.nombres) ? #strings.toUpperCase(#strings.substring(trb.nombres, 0, 1)) : 'T'}">
+                                                T
+                                            </div>
+
+                                            <div>
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <span class="fw-bold fs-6 text-white" th:text="${trb.nombreCompleto}"></span>
+                                                    <span th:if="${trb.estado}" class="badge bg-success bg-opacity-25 text-success">Activo</span>
+                                                    <span th:unless="${trb.estado}" class="badge bg-secondary bg-opacity-25 text-secondary">Inactivo</span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                                    <span class="badge bg-warning bg-opacity-25 text-warning"
+                                                          th:text="${trb.area != null ? trb.area.nombre : 'Sin área'}"></span>
+
+                                                    <span th:if="${trb.especialidad != null and !#strings.isEmpty(trb.especialidad)}"
+                                                          class="badge bg-secondary bg-opacity-25 text-light"
+                                                          th:text="${trb.especialidad}"></span>
+
+                                                    <span class="text-secondary"
+                                                          th:text="${trb.tipoDocumento + ': ' + trb.numeroDocumento}"></span>
+
+                                                    <span class="text-secondary" th:if="${trb.telefono != null and !#strings.isEmpty(trb.telefono)}">
+                                                        <i class="bi bi-telephone me-1"></i><span th:text="${trb.telefono}"></span>
+                                                    </span>
+                                                </div>
+
+                                                <!-- Tarifas activas -->
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mt-2 small">
+                                                    <span th:if="${#lists.isEmpty(trb.tarifasActivas)}" class="text-warning">
+                                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>Sin tarifa configurada
+                                                    </span>
+                                                    <span th:each="tar : ${trb.tarifasActivas}"
+                                                          class="badge bg-dark border border-warning border-opacity-25 text-light fw-normal"
+                                                          th:text="${tar.descripcionCorta}"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: INGRESO Y ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-3">
+                                            <div class="text-end d-none d-md-block">
+                                                <div class="sf-metric-label">Ingreso</div>
+                                                <div class="sf-metric-value fs-6 text-secondary"
+                                                     th:text="${trb.fechaIngreso != null ? #temporals.format(trb.fechaIngreso, 'dd/MM/yyyy') : '-'}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center flex-wrap gap-2">
+                                                <a th:href="@{/pagos-trabajadores(trabajadorId=${trb.idTrabajador})}"
+                                                   class="btn btn-outline-info btn-sm" title="Ver destajo, adelantos y liquidaciones">
+                                                    <i class="bi bi-cash-stack me-1"></i> Pagos
+                                                </a>
+
+                                                <button th:if="${trb.estado}"
+                                                        type="button" class="btn btn-success btn-sm"
+                                                        th:attr="data-id=${trb.idTrabajador}"
+                                                        onclick="abrirModalTarifa(this.getAttribute('data-id'))"
+                                                        title="Configurar tarifa de pago">
+                                                    <i class="bi bi-plus-lg me-1"></i> Tarifa
+                                                </button>
+
+                                                <button type="button" class="btn btn-primary btn-sm"
+                                                        th:attr="data-id=${trb.idTrabajador},
+                                                                 data-area=${trb.area != null ? trb.area.idArea : ''},
+                                                                 data-tipo=${trb.tipoDocumento},
+                                                                 data-num=${trb.numeroDocumento},
+                                                                 data-nom=${trb.nombres},
+                                                                 data-ape=${trb.apellidos},
+                                                                 data-tel=${trb.telefono != null ? trb.telefono : ''},
+                                                                 data-dir=${trb.direccion != null ? trb.direccion : ''},
+                                                                 data-ing=${trb.fechaIngreso != null ? #temporals.format(trb.fechaIngreso, 'yyyy-MM-dd') : ''},
+                                                                 data-esp=${trb.especialidad != null ? trb.especialidad : ''}"
+                                                        onclick="abrirModalEditarTrabajador(this)"
+                                                        title="Editar datos del trabajador">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+
+                                                <form th:action="@{/trabajadores/{id}/estado(id=${trb.idTrabajador})}" method="post" class="d-inline">
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm"
+                                                            th:title="${trb.estado ? 'Dar de baja' : 'Reactivar'}">
+                                                        <i class="bi" th:classappend="${trb.estado ? 'bi-person-slash' : 'bi-person-check'}"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: HISTORIAL DE TARIFAS -->
+                <div class="tab-pane fade" id="paneTarifas">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span class="fw-semibold">Historial de Tarifas Configuradas</span>
+                            <div class="d-flex align-items-center gap-2">
+                                <select id="filtroEstadoTarifa" class="form-select form-select-sm" style="width: 170px;" onchange="filtrarTablaTarifas()">
+                                    <option value="TODAS">Todas las tarifas</option>
+                                    <option value="VIGENTE">Solo vigentes</option>
+                                    <option value="HISTORICA">Solo históricas</option>
+                                </select>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalTarifa(null)">
+                                    <i class="bi bi-plus-lg me-1"></i> Asignar Tarifa
+                                </button>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Trabajador</th>
+                                    <th>Modalidad</th>
+                                    <th>Etapa</th>
+                                    <th class="text-end">Tarifa</th>
+                                    <th>Vigencia</th>
+                                    <th class="text-center">Estado</th>
+                                    <th class="text-end">Acción</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(tarifas)}">
+                                    <td colspan="7" class="text-center text-secondary py-4">Sin tarifas registradas todavía.</td>
+                                </tr>
+                                <tr th:each="tar : ${tarifas}"
+                                    class="fila-tarifa"
+                                    th:attr="data-vigente=${tar.estado}">
+                                    <td class="fw-semibold" th:text="${tar.trabajador.nombreCompleto}"></td>
+                                    <td class="small">
+                                        <span class="badge bg-secondary bg-opacity-25 text-light"
+                                              th:text="${#strings.replace(tar.modalidad.nombre, '_', ' ')}"></span>
+                                    </td>
+                                    <td class="small text-secondary"
+                                        th:text="${tar.etapa != null ? #strings.replace(tar.etapa.nombre, '_', ' ') : 'General / Fijo'}"></td>
+                                    <td class="text-end fw-bold text-success"
+                                        th:text="${'S/ ' + #numbers.formatDecimal(tar.monto, 1, 2)}"></td>
+                                    <td class="small text-secondary">
+                                        <span th:text="${#temporals.format(tar.fechaInicio, 'dd/MM/yyyy')}"></span>
+                                        <span th:if="${tar.fechaFin != null}" th:text="${' → ' + #temporals.format(tar.fechaFin, 'dd/MM/yyyy')}"></span>
+                                    </td>
+                                    <td class="text-center">
+                                        <span th:if="${tar.estado}" class="badge bg-success bg-opacity-25 text-success">Vigente</span>
+                                        <span th:unless="${tar.estado}" class="badge bg-secondary bg-opacity-25 text-secondary">Histórica</span>
+                                    </td>
+                                    <td class="text-end">
+                                        <form th:if="${tar.estado}" th:action="@{/trabajadores/tarifas/{id}/desactivar(id=${tar.idTarifa})}" method="post">
+                                            <button type="submit" class="btn btn-outline-danger btn-sm py-0">Cerrar</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL 1: CREAR / EDITAR TRABAJADOR -->
+<div class="modal fade" id="modalTrabajador" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold" id="tituloModalTrabajador">
+                    <i class="bi bi-person-plus-fill text-warning me-2"></i>Nuevo Trabajador
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/trabajadores/guardar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idTrabajador" id="trbId" th:value="${trabajadorForm.idTrabajador}">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-4">
+                            <label class="form-label small">Tipo Doc.</label>
+                            <select name="tipoDocumento" id="trbTipoDoc" class="form-select form-select-sm" required>
+                                <option value="DNI" th:selected="${trabajadorForm.tipoDocumento == 'DNI'}">DNI</option>
+                                <option value="CE" th:selected="${trabajadorForm.tipoDocumento == 'CE'}">CE</option>
+                                <option value="PTP" th:selected="${trabajadorForm.tipoDocumento == 'PTP'}">PTP</option>
+                            </select>
+                        </div>
+                        <div class="col-8">
+                            <label class="form-label small">Número de Documento</label>
+                            <input type="text" name="numeroDocumento" id="trbNumDoc" class="form-control form-control-sm"
+                                   th:value="${trabajadorForm.numeroDocumento}" required maxlength="20">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Nombres</label>
+                            <input type="text" name="nombres" id="trbNombres" class="form-control form-control-sm"
+                                   th:value="${trabajadorForm.nombres}" required maxlength="100">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Apellidos</label>
+                            <input type="text" name="apellidos" id="trbApellidos" class="form-control form-control-sm"
+                                   th:value="${trabajadorForm.apellidos}" required maxlength="100">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Área del taller</label>
+                            <select name="idArea" id="trbArea" class="form-select form-select-sm" required>
+                                <option value="">-- Selecciona --</option>
+                                <option th:each="ar : ${areas}" th:value="${ar.idArea}"
+                                        th:selected="${trabajadorForm.area != null and trabajadorForm.area.idArea == ar.idArea}"
+                                        th:text="${ar.nombre}"></option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Especialidad (opcional)</label>
+                            <input type="text" name="especialidad" id="trbEsp" class="form-control form-control-sm"
+                                   th:value="${trabajadorForm.especialidad}" placeholder="Ej. Cortador / Aparador" maxlength="100">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Teléfono / WhatsApp</label>
+                            <input type="text" name="telefono" id="trbTel" class="form-control form-control-sm"
+                                   th:value="${trabajadorForm.telefono}" maxlength="20">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Fecha de ingreso</label>
+                            <input type="date" name="fechaIngreso" id="trbIngreso" class="form-control form-control-sm"
+                                   th:value="${trabajadorForm.fechaIngreso != null ? trabajadorForm.fechaIngreso : #temporals.format(#temporals.createNow(), 'yyyy-MM-dd')}"
+                                   required>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label small">Dirección (opcional)</label>
+                        <input type="text" name="direccion" id="trbDir" class="form-control form-control-sm"
+                               th:value="${trabajadorForm.direccion}" maxlength="250">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Trabajador</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: ASIGNAR MODALIDAD Y TARIFA -->
+<div class="modal fade" id="modalTarifa" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold text-success">
+                    <i class="bi bi-cash-coin me-2"></i>Asignar Modalidad y Tarifa
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/trabajadores/tarifas}" method="post">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small">Trabajador</label>
+                        <select name="idTrabajador" id="tarTrabajador" class="form-select form-select-sm" required>
+                            <option value="">-- Selecciona trabajador --</option>
+                            <option th:each="trb : ${trabajadoresActivos}" th:value="${trb.idTrabajador}"
+                                    th:text="${trb.nombreCompleto + ' (' + (trb.area != null ? trb.area.nombre : 'Sin área') + ')'}"></option>
+                        </select>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Modalidad de pago</label>
+                            <select name="idModalidad" class="form-select form-select-sm" required>
+                                <option th:each="mp : ${modalidades}" th:value="${mp.idModalidad}"
+                                        th:text="${#strings.replace(mp.nombre, '_', ' ')}"></option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Etapa (para destajo)</label>
+                            <select name="idEtapa" class="form-select form-select-sm">
+                                <option value="">General / Sueldo fijo</option>
+                                <option th:each="etp : ${etapas}" th:value="${etp.idEtapa}"
+                                        th:text="${#strings.replace(etp.nombre, '_', ' ')}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Monto de tarifa (S/)</label>
+                            <input type="number" step="0.01" min="0.01" name="monto"
+                                   class="form-control form-control-sm" placeholder="Ej. 25.00" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Vigente desde</label>
+                            <input type="date" name="fechaInicio" class="form-control form-control-sm"
+                                   th:value="${#temporals.format(#temporals.createNow(), 'yyyy-MM-dd')}" required>
+                        </div>
+                    </div>
+
+                    <div class="small text-secondary">
+                        <i class="bi bi-info-circle text-warning me-1"></i>
+                        Si ya tenía una tarifa vigente con la misma modalidad y etapa, la anterior se cerrará automáticamente y pasará al historial.
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Guardar Tarifa</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    let filtroEstadoTrb = 'TODOS';
+    const autoAbrirEditTrb = /*[[${trabajadorForm.idTrabajador != null}]]*/ false;
+    const fechaHoyIso = /*[[${#temporals.format(#temporals.createNow(), 'yyyy-MM-dd')}]]*/ '';
+
+    function actualizarContadoresTrb() {
+        const items = document.querySelectorAll('.item-trabajador');
+        const c = { TODOS: items.length, ACTIVO: 0, SIN_TARIFA: 0, INACTIVO: 0 };
+        items.forEach(el => {
+            const activo = el.getAttribute('data-activo') === 'true';
+            const sinTar = el.getAttribute('data-sintarifa') === 'true';
+            if (activo) {
+                c.ACTIVO++;
+                if (sinTar) c.SIN_TARIFA++;
+            } else {
+                c.INACTIVO++;
+            }
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('tf-' + k);
+            if (b) b.textContent = c[k];
+        });
+
+        const kpiSin = document.getElementById('kpiSinTarifa');
+        if (kpiSin) kpiSin.textContent = c.SIN_TARIFA;
+
+        let vigentes = 0;
+        document.querySelectorAll('.fila-tarifa').forEach(r => {
+            if (r.getAttribute('data-vigente') === 'true') vigentes++;
+        });
+        const kpiVig = document.getElementById('kpiTarifasVigentes');
+        if (kpiVig) kpiVig.textContent = vigentes;
+    }
+
+    function seleccionarFiltroTrb(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        filtroEstadoTrb = btn.getAttribute('data-filtro');
+        filtrarTrabajadores();
+    }
+
+    function filtrarTrabajadores() {
+        const txt = (document.getElementById('buscarTrabajador').value || '').trim().toLowerCase();
+        const area = document.getElementById('filtroAreaTrb').value;
+        const orden = document.getElementById('ordenTrabajadores').value;
+
+        const cont = document.getElementById('listaTarjetasTrabajadores');
+        const items = Array.from(cont.querySelectorAll('.item-trabajador'));
+
+        items.sort((a, b) => {
+            const nA = (a.getAttribute('data-nombre') || '').toLowerCase();
+            const nB = (b.getAttribute('data-nombre') || '').toLowerCase();
+            const aA = (a.getAttribute('data-area-nom') || '').toLowerCase();
+            const aB = (b.getAttribute('data-area-nom') || '').toLowerCase();
+            const iA = a.getAttribute('data-ingreso') || '';
+            const iB = b.getAttribute('data-ingreso') || '';
+            if (orden === 'area') return aA.localeCompare(aB) || nA.localeCompare(nB);
+            if (orden === 'ingreso_desc') return iB.localeCompare(iA);
+            if (orden === 'ingreso_asc') return iA.localeCompare(iB);
+            return nA.localeCompare(nB);
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const activo = el.getAttribute('data-activo') === 'true';
+            const sinTar = el.getAttribute('data-sintarifa') === 'true';
+            const idArea = el.getAttribute('data-area');
+
+            let okEst = true;
+            if (filtroEstadoTrb === 'ACTIVO') okEst = activo;
+            else if (filtroEstadoTrb === 'INACTIVO') okEst = !activo;
+            else if (filtroEstadoTrb === 'SIN_TARIFA') okEst = activo && sinTar;
+
+            const okArea = (!area || idArea === area);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+
+            const show = okEst && okArea && okTxt;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntTrbVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosTrb');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosTrb() {
+        document.getElementById('buscarTrabajador').value = '';
+        document.getElementById('filtroAreaTrb').value = '';
+        document.getElementById('ordenTrabajadores').value = 'nombre';
+        const btnTodos = document.querySelector('.sf-status-chip[data-filtro="TODOS"]');
+        if (btnTodos) seleccionarFiltroTrb(btnTodos);
+    }
+
+    function filtrarTablaTarifas() {
+        const val = document.getElementById('filtroEstadoTarifa').value;
+        document.querySelectorAll('.fila-tarifa').forEach(fila => {
+            const vig = fila.getAttribute('data-vigente') === 'true';
+            const show = val === 'TODAS' || (val === 'VIGENTE' && vig) || (val === 'HISTORICA' && !vig);
+            fila.style.display = show ? '' : 'none';
+        });
+    }
+
+    function abrirModalNuevoTrabajador() {
+        document.getElementById('tituloModalTrabajador').innerHTML = '<i class="bi bi-person-plus-fill text-warning me-2"></i>Nuevo Trabajador';
+        document.getElementById('trbId').value = '';
+        document.getElementById('trbTipoDoc').value = 'DNI';
+        document.getElementById('trbNumDoc').value = '';
+        document.getElementById('trbNombres').value = '';
+        document.getElementById('trbApellidos').value = '';
+        document.getElementById('trbArea').selectedIndex = 0;
+        document.getElementById('trbEsp').value = '';
+        document.getElementById('trbTel').value = '';
+        document.getElementById('trbDir').value = '';
+        document.getElementById('trbIngreso').value = fechaHoyIso;
+        new bootstrap.Modal(document.getElementById('modalTrabajador')).show();
+    }
+
+    function abrirModalEditarTrabajador(btn) {
+        document.getElementById('tituloModalTrabajador').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Trabajador';
+        document.getElementById('trbId').value = btn.getAttribute('data-id');
+        document.getElementById('trbTipoDoc').value = btn.getAttribute('data-tipo');
+        document.getElementById('trbNumDoc').value = btn.getAttribute('data-num');
+        document.getElementById('trbNombres').value = btn.getAttribute('data-nom');
+        document.getElementById('trbApellidos').value = btn.getAttribute('data-ape');
+        document.getElementById('trbArea').value = btn.getAttribute('data-area');
+        document.getElementById('trbEsp').value = btn.getAttribute('data-esp');
+        document.getElementById('trbTel').value = btn.getAttribute('data-tel');
+        document.getElementById('trbDir').value = btn.getAttribute('data-dir');
+        document.getElementById('trbIngreso').value = btn.getAttribute('data-ing') || fechaHoyIso;
+        new bootstrap.Modal(document.getElementById('modalTrabajador')).show();
+    }
+
+    function abrirModalTarifa(idTrabajador) {
+        const sel = document.getElementById('tarTrabajador');
+        sel.value = idTrabajador || '';
+        new bootstrap.Modal(document.getElementById('modalTarifa')).show();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        actualizarContadoresTrb();
+        if (autoAbrirEditTrb) {
+            document.getElementById('tituloModalTrabajador').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Trabajador';
+            new bootstrap.Modal(document.getElementById('modalTrabajador')).show();
+        }
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

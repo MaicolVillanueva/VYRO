@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Recetas y Costos')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('fichas')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Materiales necesarios y costo para fabricar un par de zapatillas')}"></header>
+
+        <main class="sf-content"
+              th:with="mostrarCalc=${simulacion != null or errorSimulacion != null}">
+
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- Aviso si está creando una nueva versión a partir de otra receta -->
+            <div th:if="${fichaBase != null}"
+                 class="alert alert-warning py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>
+                    <i class="bi bi-layers me-1"></i>
+                    Creando nueva versión para <strong th:text="${fichaBase.modelo.nombre}"></strong>
+                    (basada en v<span th:text="${fichaBase.version}"></span>).
+                </span>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary btn-sm py-0" data-bs-toggle="modal" data-bs-target="#modalNuevaFicha">
+                        Abrir editor
+                    </button>
+                    <a th:href="@{/fichas}" class="btn btn-outline-secondary btn-sm py-0">Cancelar</a>
+                </div>
+            </div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Consulta los materiales y cuánto cuesta fabricar cada par</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntRecVisibles" th:text="${#lists.size(fichas)}">0</strong> recetas
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarReceta" placeholder="Buscar por modelo, código o material..." oninput="filtrarRecetas()">
+                    </div>
+
+                    <button type="button" class="btn btn-success px-3 d-flex align-items-center gap-2"
+                            data-bs-toggle="modal" data-bs-target="#modalNuevaFicha">
+                        <i class="bi bi-plus-lg"></i> Nueva Receta
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs RESUMEN -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Modelos con receta activa</div>
+                                <div class="fs-4 fw-bold text-warning" th:text="${#lists.size(fichasActivas)}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-journal-check"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Modelos en catálogo</div>
+                                <div class="fs-4 fw-bold text-white" th:text="${#lists.size(modelos)}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-secondary bg-opacity-25 text-light"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-grid-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Versiones registradas</div>
+                                <div class="fs-4 fw-bold text-success" th:text="${#lists.size(fichas)}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-25 text-success"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-clock-history"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link"
+                            th:classappend="${!mostrarCalc ? 'active' : 'bg-dark text-secondary'}"
+                            data-bs-toggle="pill" data-bs-target="#paneRecetas" type="button">
+                        <i class="bi bi-journal-text me-1"></i> Recetas por Modelo
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link"
+                            th:classappend="${mostrarCalc ? 'active' : 'bg-dark text-secondary'}"
+                            data-bs-toggle="pill" data-bs-target="#paneCalculadora" type="button">
+                        <i class="bi bi-calculator me-1"></i> Calculadora de Materiales
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: RECETAS POR MODELO (FILTROS IZQ + TARJETAS DER) -->
+                <div class="tab-pane fade"
+                     th:classappend="${!mostrarCalc ? 'show active' : ''}"
+                     id="paneRecetas">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="sf-filter-title">Estado de Receta</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstadoRec(this)">
+                                        <span>Todas</span>
+                                        <span class="sf-chip-count" id="rc-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="ACTIVA" onclick="seleccionarEstadoRec(this)">
+                                        <span>Activas</span>
+                                        <span class="sf-chip-count" id="rc-ACTIVA">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="HISTORICA" onclick="seleccionarEstadoRec(this)">
+                                        <span>Históricas</span>
+                                        <span class="sf-chip-count" id="rc-HISTORICA">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Modelo</div>
+                                    <select id="filtroModeloRec" class="form-select form-select-sm" onchange="filtrarRecetas()">
+                                        <option value="">Todos los modelos</option>
+                                        <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
+                                                th:text="${mdl.codigo + ' - ' + mdl.nombre}"></option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Ordenar por</div>
+                                    <select id="ordenRecetas" class="form-select form-select-sm" onchange="filtrarRecetas()">
+                                        <option value="defecto">Activas y nombre A-Z</option>
+                                        <option value="costo_desc">Mayor costo por par</option>
+                                        <option value="costo_asc">Menor costo por par</option>
+                                        <option value="margen_desc">Mayor ganancia estimada</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Costo por Par (S/)</div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <input type="number" id="recCostoMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarRecetas()">
+                                        </div>
+                                        <div class="col-6">
+                                            <input type="number" id="recCostoMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarRecetas()">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosRec()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE RECETAS -->
+                        <div class="col-lg-9">
+                            <div th:if="${#lists.isEmpty(fichas)}" class="card">
+                                <div class="card-body text-center py-5">
+                                    <i class="bi bi-journal-x fs-1 text-secondary d-block mb-2"></i>
+                                    <div class="fw-semibold mb-1">Aún no hay recetas registradas</div>
+                                    <div class="small text-secondary mb-3">Define qué materiales y cuánto consumo lleva cada modelo para calcular costos y producción.</div>
+                                    <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevaFicha">
+                                        <i class="bi bi-plus-lg me-1"></i> Nueva Receta
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="sinResultadosRec" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No se encontraron recetas con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaTarjetasRecetas" class="sf-stagger">
+                                <div th:each="ft, stat : ${fichas}"
+                                     class="sf-order-card item-receta"
+                                     th:classappend="${!ft.estado ? 'opacity-50' : ''}"
+                                     th:attr="data-est=${ft.estado ? 'ACTIVA' : 'HISTORICA'},
+                                              data-modelo=${ft.modelo.idModelo},
+                                              data-costo=${ft.costoMaterialesPorPar},
+                                              data-margen=${ft.margenBrutoEstimado},
+                                              data-idx=${stat.index}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: FOTO DEL MODELO + NOMBRE + RESUMEN -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                            <div class="sf-order-thumb-box"
+                                                 th:classappend="${ft.modelo.imagenUrl == null or #strings.isEmpty(ft.modelo.imagenUrl) ? 'sf-order-thumb-empty' : ''}">
+                                                <img th:if="${ft.modelo.imagenUrl != null and !#strings.isEmpty(ft.modelo.imagenUrl)}"
+                                                     th:src="${ft.modelo.imagenUrl}"
+                                                     th:alt="${ft.modelo.nombre}"
+                                                     class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                                <i th:if="${ft.modelo.imagenUrl == null or #strings.isEmpty(ft.modelo.imagenUrl)}"
+                                                   class="bi bi-journal-text"></i>
+                                            </div>
+
+                                            <div>
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <span class="fw-bold text-warning small" th:text="${ft.modelo.codigo}"></span>
+                                                    <span class="fw-bold fs-6 text-white" th:text="${ft.modelo.nombre}"></span>
+                                                    <span class="badge bg-secondary bg-opacity-25 text-light"
+                                                          th:text="${'v' + ft.version}"></span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                                    <span th:if="${ft.estado}" class="badge bg-success bg-opacity-25 text-success">
+                                                        Receta activa
+                                                    </span>
+                                                    <span th:unless="${ft.estado}" class="badge bg-secondary bg-opacity-25 text-secondary">
+                                                        Versión anterior
+                                                    </span>
+
+                                                    <span class="text-secondary">
+                                                        <i class="bi bi-layers me-1"></i>
+                                                        <span th:text="${#lists.size(ft.detalles) + ' material(es)'}"></span>
+                                                    </span>
+
+                                                    <span class="text-secondary">
+                                                        <i class="bi bi-calendar3 me-1"></i>
+                                                        <span th:text="${#temporals.format(ft.fechaCreacion, 'dd/MM/yyyy')}"></span>
+                                                    </span>
+                                                </div>
+
+                                                <!-- Vista previa corta de materiales -->
+                                                <div class="small text-secondary mt-1 d-flex flex-wrap gap-2">
+                                                    <span th:each="det, dStat : ${ft.detalles}" th:if="${dStat.index < 3}"
+                                                          class="badge bg-dark border border-secondary border-opacity-25 text-secondary fw-normal"
+                                                          th:text="${det.material.nombre + ': ' + #numbers.formatDecimal(det.cantidadPorPar, 1, 2) + ' ' + det.material.unidad.abreviatura}"></span>
+                                                    <span th:if="${#lists.size(ft.detalles) > 3}" class="text-warning"
+                                                          th:text="${'+' + (#lists.size(ft.detalles) - 3) + ' más'}"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: COSTOS, GANANCIA Y ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-4">
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Costo insumos</div>
+                                                <div class="sf-metric-value fs-6 text-warning"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(ft.costoMaterialesPorPar, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Precio base</div>
+                                                <div class="sf-metric-value fs-6 text-secondary"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(ft.modelo.precioBase, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end" style="min-width: 96px;">
+                                                <div class="sf-metric-label">Margen bruto</div>
+                                                <div class="sf-metric-value"
+                                                     th:classappend="${ft.margenBrutoEstimado > 0 ? 'text-success' : 'text-danger'}"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(ft.margenBrutoEstimado, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-2">
+                                                <a th:if="${ft.estado}"
+                                                   th:href="@{/fichas(simModeloId=${ft.modelo.idModelo}, simPares=100)}"
+                                                   class="btn btn-primary btn-sm px-2" title="Simular cuántos pares puedes fabricar">
+                                                    <i class="bi bi-calculator me-1"></i> Calcular
+                                                </a>
+
+                                                <a th:href="@{/fichas(baseFichaId=${ft.idFicha})}"
+                                                   class="btn btn-outline-info btn-sm" title="Crear una nueva versión editando esta receta">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </a>
+
+                                                <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                        data-bs-toggle="collapse"
+                                                        th:attr="data-bs-target=${'#detFicha-' + ft.idFicha}"
+                                                        title="Ver detalle completo de materiales por par">
+                                                    <i class="bi bi-three-dots"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- DETALLE DESPLEGABLE DE MATERIALES POR PAR -->
+                                    <div class="collapse sf-order-details-collapse" th:id="${'detFicha-' + ft.idFicha}">
+                                        <div class="small fw-semibold text-secondary mb-2">Materiales necesarios para fabricar 1 par:</div>
+                                        <div class="table-responsive">
+                                            <table class="table table-sm mb-0 align-middle">
+                                                <thead>
+                                                <tr>
+                                                    <th>Material</th>
+                                                    <th class="text-end">Consumo / par</th>
+                                                    <th class="text-end">Costo unit.</th>
+                                                    <th class="text-end">Costo por par</th>
+                                                </tr>
+                                                </thead>
+                                                <tbody>
+                                                <tr th:each="det : ${ft.detalles}">
+                                                    <td class="small">
+                                                        <span class="fw-semibold text-light" th:text="${det.material.nombre}"></span>
+                                                        <span class="text-warning ms-1" th:text="${det.material.codigo}"></span>
+                                                    </td>
+                                                    <td class="text-end small"
+                                                        th:text="${#numbers.formatDecimal(det.cantidadPorPar, 1, 3) + ' ' + det.material.unidad.abreviatura}"></td>
+                                                    <td class="text-end small text-secondary"
+                                                        th:text="${'S/ ' + #numbers.formatDecimal(det.material.costoPromedio, 1, 2)}"></td>
+                                                    <td class="text-end small fw-bold text-warning"
+                                                        th:text="${'S/ ' + #numbers.formatDecimal(det.costoPorPar, 1, 2)}"></td>
+                                                </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div th:if="${ft.observacion != null and !#strings.isEmpty(ft.observacion)}"
+                                             class="small text-warning mt-2">
+                                            <i class="bi bi-chat-left-text me-1"></i>
+                                            <span th:text="${ft.observacion}"></span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: CALCULADORA DE MATERIALES PARA PRODUCCIÓN -->
+                <div class="tab-pane fade"
+                     th:classappend="${mostrarCalc ? 'show active' : ''}"
+                     id="paneCalculadora">
+
+                    <div class="card mb-4">
+                        <div class="card-header fw-semibold">
+                            <i class="bi bi-calculator text-warning me-2"></i>¿Alcanzan tus materiales para fabricar un lote?
+                        </div>
+                        <div class="card-body">
+                            <form th:action="@{/fichas}" method="get" class="row g-3 align-items-end">
+                                <div class="col-md-6">
+                                    <label class="form-label small">Modelo (con receta activa)</label>
+                                    <select name="simModeloId" class="form-select form-select-sm" required>
+                                        <option value="">-- Selecciona un modelo --</option>
+                                        <option th:each="fa : ${fichasActivas}"
+                                                th:value="${fa.modelo.idModelo}"
+                                                th:selected="${simModeloId != null and simModeloId == fa.modelo.idModelo}"
+                                                th:text="${fa.modelo.codigo + ' - ' + fa.modelo.nombre + ' (Receta v' + fa.version + ' | S/ ' + #numbers.formatDecimal(fa.costoMaterialesPorPar, 1, 2) + '/par)'}"></option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small">Pares que deseas fabricar</label>
+                                    <input type="number" min="1" name="simPares" th:value="${simPares}"
+                                           class="form-control form-control-sm" required>
+                                </div>
+                                <div class="col-md-3">
+                                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                                        <i class="bi bi-play-fill me-1"></i> Calcular Materiales
+                                    </button>
+                                </div>
+                            </form>
+
+                            <div th:if="${errorSimulacion != null}" class="alert alert-danger mt-3 mb-0" th:text="${errorSimulacion}"></div>
+                        </div>
+                    </div>
+
+                    <!-- RESULTADO DE LA CALCULADORA -->
+                    <div th:if="${simulacion != null}" class="sf-stagger">
+                        <!-- Veredicto -->
+                        <div class="p-3 px-4 rounded-4 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-3 border"
+                             th:classappend="${simulacion.completo ? 'border-success border-opacity-50 bg-success bg-opacity-10' : 'border-warning border-opacity-50 bg-warning bg-opacity-10'}">
+                            <div class="d-flex align-items-center gap-3">
+                                <i class="bi fs-3"
+                                   th:classappend="${simulacion.completo ? 'bi-check-circle-fill text-success' : 'bi-exclamation-triangle-fill text-warning'}"></i>
+                                <div>
+                                    <div class="fw-bold fs-6"
+                                         th:text="${simulacion.completo ?
+                                                   '¡Tienes stock completo para fabricar los ' + simulacion.paresObjetivo + ' pares!' :
+                                                   'Stock parcial: hoy puedes fabricar hasta ' + simulacion.maxParesPosibles + ' de ' + simulacion.paresObjetivo + ' pares'}"></div>
+                                    <div class="small text-secondary">
+                                        Modelo: <strong class="text-light" th:text="${simulacion.ficha.modelo.nombre}"></strong>
+                                        <span th:if="${!simulacion.completo and simulacion.materialLimitante != null}">
+                                            • Material que limita: <strong class="text-warning" th:text="${simulacion.materialLimitante}"></strong>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex gap-2">
+                                <a th:if="${!simulacion.completo}" th:href="@{/compras}" class="btn btn-primary btn-sm">
+                                    <i class="bi bi-cart-plus me-1"></i> Comprar faltantes
+                                </a>
+                                <a th:href="@{/produccion}" class="btn btn-success btn-sm">
+                                    <i class="bi bi-gear-wide-connected me-1"></i> Ir a Producción
+                                </a>
+                            </div>
+                        </div>
+
+                        <!-- Resumen numérico -->
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-4">
+                                <div class="card">
+                                    <div class="card-body">
+                                        <div class="small text-secondary">Puedes fabricar hoy</div>
+                                        <div class="fs-4 fw-bold text-success" th:text="${simulacion.maxParesPosibles + ' pares'}"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="card">
+                                    <div class="card-body">
+                                        <div class="small text-secondary">Quedarían pendientes</div>
+                                        <div class="fs-4 fw-bold"
+                                             th:classappend="${simulacion.paresPendientes > 0 ? 'text-danger' : 'text-secondary'}"
+                                             th:text="${simulacion.paresPendientes + ' pares'}"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="card">
+                                    <div class="card-body">
+                                        <div class="small text-secondary">Costo total en materiales</div>
+                                        <div class="fs-4 fw-bold text-warning"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(simulacion.costoTotalEstimado, 1, 2)}"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tabla comparativa por insumo -->
+                        <div class="card">
+                            <div class="card-header fw-semibold">Detalle de Materiales Requeridos vs. Almacén</div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover mb-0 align-middle">
+                                    <thead>
+                                    <tr>
+                                        <th>Material</th>
+                                        <th class="text-end">Por par</th>
+                                        <th class="text-end">Necesitas</th>
+                                        <th class="text-end">En almacén</th>
+                                        <th class="text-end">Te falta</th>
+                                        <th class="text-center">Alcanza para</th>
+                                        <th class="text-center">Estado</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    <tr th:each="lin : ${simulacion.lineas}">
+                                        <td class="small">
+                                            <div class="fw-semibold text-light" th:text="${lin.material.nombre}"></div>
+                                            <div class="text-warning" style="font-size: 0.72rem;" th:text="${lin.material.codigo}"></div>
+                                        </td>
+                                        <td class="text-end small text-secondary"
+                                            th:text="${#numbers.formatDecimal(lin.cantidadPorPar, 1, 3) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                        <td class="text-end fw-semibold"
+                                            th:text="${#numbers.formatDecimal(lin.requerido, 1, 2) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                        <td class="text-end"
+                                            th:text="${#numbers.formatDecimal(lin.disponible, 1, 2) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                        <td class="text-end fw-bold"
+                                            th:classappend="${lin.suficiente ? 'text-secondary' : 'text-danger'}"
+                                            th:text="${#numbers.formatDecimal(lin.faltante, 1, 2) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                        <td class="text-center small fw-semibold" th:text="${lin.paresPosibles + ' pares'}"></td>
+                                        <td class="text-center">
+                                            <span th:if="${lin.suficiente}" class="badge bg-success bg-opacity-25 text-success">Alcanza</span>
+                                            <span th:unless="${lin.suficiente}" class="badge bg-danger bg-opacity-25 text-danger">Falta comprar</span>
+                                        </td>
+                                    </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL: NUEVA RECETA / NUEVA VERSIÓN -->
+<div class="modal fade" id="modalNuevaFicha" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-journal-plus text-warning me-2"></i>
+                    <span th:text="${fichaBase != null ? 'Nueva Versión de Receta — ' + fichaBase.modelo.nombre : 'Crear Receta de Fabricación'}"></span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+
+            <form th:action="@{/fichas/guardar}" method="post">
+                <div class="modal-body">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small">Modelo de zapatilla</label>
+                            <select name="idModelo" class="form-select form-select-sm" required>
+                                <option value="">-- Selecciona un modelo --</option>
+                                <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
+                                        th:selected="${fichaBase != null and fichaBase.modelo.idModelo == mdl.idModelo}"
+                                        th:text="${mdl.codigo + ' - ' + mdl.nombre + ' (Base: S/ ' + #numbers.formatDecimal(mdl.precioBase, 1, 2) + ')'}"></option>
+                            </select>
+                            <div class="form-text">Si el modelo ya tenía receta, se guardará como una nueva versión y la anterior quedará en el historial.</div>
+                        </div>
+                        <div class="col-md-7">
+                            <label class="form-label small">Nota / Observación (opcional)</label>
+                            <input type="text" name="observacion" class="form-control form-control-sm"
+                                   th:value="${fichaBase != null ? fichaBase.observacion : ''}"
+                                   placeholder="Ej. Cambio a suela liviana EVA o refuerzo en talón" maxlength="500">
+                        </div>
+                    </div>
+
+                    <div class="table-responsive mb-2">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                            <tr>
+                                <th style="width: 48%">Material / Insumo</th>
+                                <th style="width: 24%">Consumo por 1 par</th>
+                                <th style="width: 22%" class="text-end">Costo estimado / par</th>
+                                <th style="width: 6%"></th>
+                            </tr>
+                            </thead>
+                            <tbody id="tbodyFicha">
+                            <!-- Precargado desde receta base -->
+                            <th:block th:if="${fichaBase != null and !#lists.isEmpty(fichaBase.detalles)}">
+                                <tr th:each="det : ${fichaBase.detalles}" class="fila-detalle">
+                                    <td>
+                                        <select name="materialIds" class="form-select form-select-sm sel-mat-ficha" required onchange="recalcularCostoReceta()">
+                                            <option value="" data-costo="0">-- Selecciona material --</option>
+                                            <option th:each="mat : ${materiales}" th:value="${mat.idMaterial}"
+                                                    th:selected="${mat.idMaterial == det.material.idMaterial}"
+                                                    th:attr="data-costo=${mat.costoPromedio}"
+                                                    th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ' | S/ ' + #numbers.formatDecimal(mat.costoPromedio, 1, 2) + ')'}"></option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input type="number" step="0.0001" min="0.0001" name="cantidadesPorPar"
+                                               th:value="${det.cantidadPorPar}"
+                                               class="form-control form-control-sm inp-cant-ficha" required oninput="recalcularCostoReceta()">
+                                    </td>
+                                    <td class="text-end fw-semibold text-warning cel-costo-par">S/ 0.00</td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">×</button>
+                                    </td>
+                                </tr>
+                            </th:block>
+
+                            <!-- Nueva receta en blanco -->
+                            <tr th:if="${fichaBase == null or #lists.isEmpty(fichaBase.detalles)}" class="fila-detalle">
+                                <td>
+                                    <select name="materialIds" class="form-select form-select-sm sel-mat-ficha" required onchange="recalcularCostoReceta()">
+                                        <option value="" data-costo="0">-- Selecciona material --</option>
+                                        <option th:each="mat : ${materiales}" th:value="${mat.idMaterial}"
+                                                th:attr="data-costo=${mat.costoPromedio}"
+                                                th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ' | S/ ' + #numbers.formatDecimal(mat.costoPromedio, 1, 2) + ')'}"></option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="number" step="0.0001" min="0.0001" name="cantidadesPorPar" value="1"
+                                           class="form-control form-control-sm inp-cant-ficha" required oninput="recalcularCostoReceta()">
+                                </td>
+                                <td class="text-end fw-semibold text-warning cel-costo-par">S/ 0.00</td>
+                                <td class="text-end">
+                                    <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">×</button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <button type="button" class="btn btn-outline-info btn-sm" onclick="agregarFilaFicha()">
+                        <i class="bi bi-plus-circle me-1"></i> Agregar otro material
+                    </button>
+                </div>
+
+                <div class="modal-footer border-secondary border-opacity-25 d-flex justify-content-between">
+                    <div>
+                        <div class="small text-secondary">Costo estimado de materiales por cada par</div>
+                        <div class="fs-5 fw-bold text-warning" id="totalCostoPar">S/ 0.00</div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a th:if="${fichaBase != null}" th:href="@{/fichas}" class="btn btn-outline-secondary btn-sm px-3">Cancelar</a>
+                        <button th:if="${fichaBase == null}" type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-primary btn-sm px-4">Guardar y Activar Receta</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    let estRecFiltro = 'TODOS';
+    const autoAbrirFichaBase = /*[[${fichaBase != null}]]*/ false;
+
+    function contarRecetas() {
+        const items = document.querySelectorAll('.item-receta');
+        const c = { TODOS: items.length, ACTIVA: 0, HISTORICA: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('rc-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstadoRec(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estRecFiltro = btn.getAttribute('data-est');
+        filtrarRecetas();
+    }
+
+    function filtrarRecetas() {
+        const txt = (document.getElementById('buscarReceta').value || '').trim().toLowerCase();
+        const mod = document.getElementById('filtroModeloRec').value;
+        const cMin = parseFloat(document.getElementById('recCostoMin').value);
+        const cMax = parseFloat(document.getElementById('recCostoMax').value);
+        const orden = document.getElementById('ordenRecetas').value;
+
+        const cont = document.getElementById('listaTarjetasRecetas');
+        const items = Array.from(cont.querySelectorAll('.item-receta'));
+
+        items.sort((a, b) => {
+            const iA = parseInt(a.getAttribute('data-idx') || '0', 10);
+            const iB = parseInt(b.getAttribute('data-idx') || '0', 10);
+            const cA = parseFloat(a.getAttribute('data-costo') || '0');
+            const cB = parseFloat(b.getAttribute('data-costo') || '0');
+            const mA = parseFloat(a.getAttribute('data-margen') || '0');
+            const mB = parseFloat(b.getAttribute('data-margen') || '0');
+            if (orden === 'costo_desc') return cB - cA;
+            if (orden === 'costo_asc') return cA - cB;
+            if (orden === 'margen_desc') return mB - mA;
+            return iA - iB;
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            const m = el.getAttribute('data-modelo');
+            const c = parseFloat(el.getAttribute('data-costo') || '0');
+
+            const okEst = (estRecFiltro === 'TODOS' || est === estRecFiltro);
+            const okMod = (!mod || m === mod);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const okMin = (isNaN(cMin) || c >= cMin);
+            const okMax = (isNaN(cMax) || c <= cMax);
+
+            const show = okEst && okMod && okTxt && okMin && okMax;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntRecVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosRec');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosRec() {
+        document.getElementById('buscarReceta').value = '';
+        document.getElementById('filtroModeloRec').value = '';
+        document.getElementById('recCostoMin').value = '';
+        document.getElementById('recCostoMax').value = '';
+        document.getElementById('ordenRecetas').value = 'defecto';
+        const btnTodos = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btnTodos) seleccionarEstadoRec(btnTodos);
+    }
+
+    // Modal de receta: cálculo en vivo del costo por par
+    function recalcularCostoReceta() {
+        let total = 0;
+        document.querySelectorAll('#tbodyFicha tr').forEach(fila => {
+            const sel = fila.querySelector('.sel-mat-ficha');
+            const opc = sel.options[sel.selectedIndex];
+            const costoUnit = parseFloat(opc ? (opc.getAttribute('data-costo') || '0') : '0');
+            const cant = parseFloat(fila.querySelector('.inp-cant-ficha').value || '0');
+            const sub = costoUnit * cant;
+            fila.querySelector('.cel-costo-par').textContent = 'S/ ' + sub.toFixed(2);
+            total += sub;
+        });
+        document.getElementById('totalCostoPar').textContent = 'S/ ' + total.toFixed(2);
+    }
+
+    function agregarFilaFicha() {
+        const tbody = document.getElementById('tbodyFicha');
+        const nueva = tbody.querySelector('tr').cloneNode(true);
+        nueva.querySelector('.sel-mat-ficha').selectedIndex = 0;
+        nueva.querySelector('.inp-cant-ficha').value = 1;
+        nueva.querySelector('.cel-costo-par').textContent = 'S/ 0.00';
+        tbody.appendChild(nueva);
+    }
+
+    function quitarFilaFicha(btn) {
+        const tbody = document.getElementById('tbodyFicha');
+        if (tbody.querySelectorAll('tr').length > 1) {
+            btn.closest('tr').remove();
+            recalcularCostoReceta();
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarRecetas();
+        recalcularCostoReceta();
+        if (autoAbrirFichaBase) {
+            new bootstrap.Modal(document.getElementById('modalNuevaFicha')).show();
+        }
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

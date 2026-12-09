@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Materiales y Proveedores')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('materiales')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Materia Prima y Proveedores')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Materiales</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntMatVisibles" th:text="${#lists.size(inventarios)}">0</strong> insumos
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarMaterial" placeholder="Buscar por código, material o descripción..." oninput="filtrarMateriales()">
+                    </div>
+
+                    <button type="button" class="btn btn-outline-info btn-sm px-3" onclick="abrirModalVincular()">
+                        <i class="bi bi-link-45deg me-1"></i> Vincular Precio
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm px-3" onclick="abrirModalNuevoProveedor()">
+                        <i class="bi bi-truck me-1"></i> + Proveedor
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm px-3" onclick="abrirModalNuevoMaterial()">
+                        <i class="bi bi-plus-lg me-1"></i> Nuevo Material
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs DE ALMACÉN -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Materiales activos</div>
+                                <div class="fs-4 fw-bold text-white" th:text="${totalMateriales}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-secondary bg-opacity-25 text-light"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-layers-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Alertas de stock bajo</div>
+                                <div class="fs-4 fw-bold"
+                                     th:classappend="${alertasStock > 0 ? 'text-danger' : 'text-success'}"
+                                     th:text="${alertasStock}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3"
+                                 th:classappend="${alertasStock > 0 ? 'bg-danger bg-opacity-25 text-danger' : 'bg-success bg-opacity-25 text-success'}"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi" th:classappend="${alertasStock > 0 ? 'bi-exclamation-triangle-fill' : 'bi-check-circle-fill'}"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Valor en almacén</div>
+                                <div class="fs-4 fw-bold text-success"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(valorInventario, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-cash-stack"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link"
+                            th:classappend="${tabActiva != 'proveedores' ? 'active' : 'bg-dark text-secondary'}"
+                            data-bs-toggle="pill" data-bs-target="#paneInventarioMat" type="button">
+                        <i class="bi bi-layers me-1"></i> Materia Prima y Stock
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link"
+                            th:classappend="${tabActiva == 'proveedores' ? 'active' : 'bg-dark text-secondary'}"
+                            data-bs-toggle="pill" data-bs-target="#paneProveedores" type="button">
+                        <i class="bi bi-truck me-1"></i> Proveedores y Precios
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary"
+                            data-bs-toggle="pill" data-bs-target="#paneKardexMat" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Últimos Movimientos
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: INVENTARIO DE MATERIA PRIMA -->
+                <div class="tab-pane fade"
+                     th:classappend="${tabActiva != 'proveedores' ? 'show active' : ''}"
+                     id="paneInventarioMat">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="sf-filter-title">Estado de Stock</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstadoMat(this)">
+                                        <span>Todos</span>
+                                        <span class="sf-chip-count" id="mt-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="OK" onclick="seleccionarEstadoMat(this)">
+                                        <span>Stock OK</span>
+                                        <span class="sf-chip-count" id="mt-OK">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="BAJO" onclick="seleccionarEstadoMat(this)">
+                                        <span>Stock bajo</span>
+                                        <span class="sf-chip-count" id="mt-BAJO">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="INACTIVO" onclick="seleccionarEstadoMat(this)">
+                                        <span>Inactivos</span>
+                                        <span class="sf-chip-count" id="mt-INACTIVO">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Unidad de Medida</div>
+                                    <select id="filtroUnidad" class="form-select form-select-sm" onchange="filtrarMateriales()">
+                                        <option value="">Todas las unidades</option>
+                                        <option th:each="u : ${unidades}" th:value="${u.idUnidad}"
+                                                th:text="${u.nombre + ' (' + u.abreviatura + ')'}"></option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Ordenar por</div>
+                                    <select id="ordenMateriales" class="form-select form-select-sm" onchange="filtrarMateriales()">
+                                        <option value="nombre">Nombre A-Z</option>
+                                        <option value="stock_asc">Menor stock primero</option>
+                                        <option value="stock_desc">Mayor stock primero</option>
+                                        <option value="valor_desc">Mayor valor en almacén</option>
+                                        <option value="costo_desc">Mayor costo promedio</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Costo Promedio (S/)</div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <input type="number" id="matCostoMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarMateriales()">
+                                        </div>
+                                        <div class="col-6">
+                                            <input type="number" id="matCostoMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarMateriales()">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosMat()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE MATERIALES -->
+                        <div class="col-lg-9">
+                            <div th:if="${#lists.isEmpty(inventarios)}" class="card">
+                                <div class="card-body text-center py-5">
+                                    <i class="bi bi-layers fs-1 text-secondary d-block mb-2"></i>
+                                    <div class="fw-semibold mb-1">Aún no tienes materiales registrados</div>
+                                    <div class="small text-secondary mb-3">Registra cuero, suelas, pegamento, hilos o pasadores para controlar tu almacén.</div>
+                                    <button type="button" class="btn btn-success btn-sm" onclick="abrirModalNuevoMaterial()">
+                                        <i class="bi bi-plus-lg me-1"></i> Nuevo Material
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="sinResultadosMat" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No se encontraron materiales con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaTarjetasMateriales" class="sf-stagger">
+                                <div th:each="inv : ${inventarios}"
+                                     th:with="estMat=${!inv.material.estado ? 'INACTIVO' : (inv.stockCritico ? 'BAJO' : 'OK')}"
+                                     class="sf-order-card item-material"
+                                     th:classappend="${!inv.material.estado ? 'opacity-50' : ''}"
+                                     th:attr="data-est=${estMat},
+                                              data-unidad=${inv.material.unidad.idUnidad},
+                                              data-stock=${inv.stockActual},
+                                              data-costo=${inv.material.costoPromedio},
+                                              data-valor=${inv.valorStock},
+                                              data-nombre=${inv.material.nombre}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: ICONO + NOMBRE + ESTADO -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 250px;">
+                                            <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                                 style="width: 54px; height: 54px; border-radius: 13px; font-size: 1.2rem;">
+                                                <i class="bi bi-layers-half"></i>
+                                            </div>
+
+                                            <div>
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <span class="fw-bold text-warning small" th:text="${inv.material.codigo}"></span>
+                                                    <span class="fw-bold fs-6 text-white" th:text="${inv.material.nombre}"></span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                                    <span th:if="${estMat == 'INACTIVO'}" class="badge bg-secondary bg-opacity-25 text-secondary">Inactivo</span>
+                                                    <span th:if="${estMat == 'BAJO'}" class="badge bg-danger bg-opacity-25 text-danger">
+                                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>Stock bajo
+                                                    </span>
+                                                    <span th:if="${estMat == 'OK'}" class="badge bg-success bg-opacity-25 text-success">Stock OK</span>
+
+                                                    <span class="badge bg-secondary bg-opacity-25 text-light"
+                                                          th:text="${inv.material.unidad.nombre + ' (' + inv.material.unidad.abreviatura + ')'}"></span>
+
+                                                    <span class="text-secondary">
+                                                        Mínimo: <strong class="text-light" th:text="${#numbers.formatDecimal(inv.stockMinimo, 1, 2)}"></strong>
+                                                    </span>
+                                                </div>
+
+                                                <div class="small text-secondary mt-1"
+                                                     th:if="${inv.material.descripcion != null and !#strings.isEmpty(inv.material.descripcion)}"
+                                                     th:text="${inv.material.descripcion}"></div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: STOCK, COSTO, VALOR Y ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-4">
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Stock Actual</div>
+                                                <div class="sf-metric-value"
+                                                     th:classappend="${estMat == 'BAJO' ? 'text-danger' : 'text-white'}">
+                                                    <span th:text="${#numbers.formatDecimal(inv.stockActual, 1, 2)}">0.00</span>
+                                                    <span class="small text-secondary fw-normal" th:text="${inv.material.unidad.abreviatura}"></span>
+                                                </div>
+                                            </div>
+
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Costo Prom.</div>
+                                                <div class="sf-metric-value fs-6 text-warning"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(inv.material.costoPromedio, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end" style="min-width: 92px;">
+                                                <div class="sf-metric-label">Valor Stock</div>
+                                                <div class="sf-metric-value fs-6 text-success"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(inv.valorStock, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-2">
+                                                <button th:if="${inv.material.estado}"
+                                                        type="button" class="btn btn-outline-info btn-sm px-2"
+                                                        th:attr="data-id=${inv.material.idMaterial},
+                                                                 data-label=${inv.material.codigo + ' — ' + inv.material.nombre + ' (Quedan: ' + #numbers.formatDecimal(inv.stockActual, 1, 2) + ' ' + inv.material.unidad.abreviatura + ')'}"
+                                                        onclick="abrirModalMovMaterial(this)" title="Registrar entrada o salida">
+                                                    <i class="bi bi-arrow-left-right me-1"></i> Stock
+                                                </button>
+
+                                                <button type="button" class="btn btn-primary btn-sm"
+                                                        th:attr="data-id=${inv.material.idMaterial},
+                                                                 data-cod=${inv.material.codigo},
+                                                                 data-nom=${inv.material.nombre},
+                                                                 data-uni=${inv.material.unidad.idUnidad},
+                                                                 data-costo=${inv.material.costoPromedio},
+                                                                 data-min=${inv.stockMinimo},
+                                                                 data-desc=${inv.material.descripcion != null ? inv.material.descripcion : ''}"
+                                                        onclick="abrirModalEditarMaterial(this)" title="Editar material y precio">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+
+                                                <form th:action="@{/materiales/{id}/estado(id=${inv.material.idMaterial})}" method="post" class="d-inline">
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm"
+                                                            th:title="${inv.material.estado ? 'Dar de baja' : 'Reactivar'}">
+                                                        <i class="bi" th:classappend="${inv.material.estado ? 'bi-slash-circle' : 'bi-check-circle'}"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: PROVEEDORES Y PRECIOS PACTADOS -->
+                <div class="tab-pane fade"
+                     th:classappend="${tabActiva == 'proveedores' ? 'show active' : ''}"
+                     id="paneProveedores">
+                    <div class="row g-4">
+                        <!-- DIRECTORIO DE PROVEEDORES -->
+                        <div class="col-lg-7">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="fw-bold mb-0">Directorio de Proveedores</h6>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalNuevoProveedor()">
+                                    <i class="bi bi-plus-lg me-1"></i> Nuevo Proveedor
+                                </button>
+                            </div>
+
+                            <div th:if="${#lists.isEmpty(proveedores)}" class="card">
+                                <div class="card-body text-center text-secondary py-4 small">
+                                    Aún no hay proveedores registrados.
+                                </div>
+                            </div>
+
+                            <div th:each="prov : ${proveedores}"
+                                 class="sf-order-card"
+                                 th:classappend="${!prov.estado ? 'opacity-50' : ''}">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                             style="width: 48px; height: 48px; border-radius: 12px; font-weight: 800; font-size: 1.1rem;"
+                                             th:text="${prov.razonSocial != null and !#strings.isEmpty(prov.razonSocial) ? #strings.toUpperCase(#strings.substring(prov.razonSocial, 0, 1)) : 'P'}">P</div>
+                                        <div>
+                                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                                <span class="fw-bold text-white" th:text="${prov.razonSocial}"></span>
+                                                <span th:if="${prov.estado}" class="badge bg-success bg-opacity-25 text-success">Activo</span>
+                                                <span th:unless="${prov.estado}" class="badge bg-secondary bg-opacity-25 text-secondary">Inactivo</span>
+                                            </div>
+                                            <div class="small text-secondary d-flex flex-wrap gap-2 mt-1">
+                                                <span class="text-warning fw-semibold" th:text="${'RUC: ' + prov.ruc}"></span>
+                                                <span th:if="${prov.telefono != null and !#strings.isEmpty(prov.telefono)}">
+                                                    <i class="bi bi-telephone me-1"></i><span th:text="${prov.telefono}"></span>
+                                                </span>
+                                                <span th:if="${prov.correo != null and !#strings.isEmpty(prov.correo)}">
+                                                    <i class="bi bi-envelope me-1"></i><span th:text="${prov.correo}"></span>
+                                                </span>
+                                            </div>
+                                            <div class="small text-secondary mt-1"
+                                                 th:if="${prov.direccion != null and !#strings.isEmpty(prov.direccion)}">
+                                                <i class="bi bi-geo-alt me-1"></i><span th:text="${prov.direccion}"></span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex align-items-center gap-2">
+                                        <button type="button" class="btn btn-primary btn-sm"
+                                                th:attr="data-id=${prov.idProveedor},
+                                                         data-ruc=${prov.ruc},
+                                                         data-razon=${prov.razonSocial},
+                                                         data-tel=${prov.telefono != null ? prov.telefono : ''},
+                                                         data-correo=${prov.correo != null ? prov.correo : ''},
+                                                         data-dir=${prov.direccion != null ? prov.direccion : ''}"
+                                                onclick="abrirModalEditarProveedor(this)">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                        <form th:action="@{/materiales/proveedores/{id}/estado(id=${prov.idProveedor})}" method="post" class="d-inline">
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm"
+                                                    th:title="${prov.estado ? 'Desactivar proveedor' : 'Activar proveedor'}">
+                                                <i class="bi" th:classappend="${prov.estado ? 'bi-slash-circle' : 'bi-check-circle'}"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- MATERIALES Y PRECIOS POR PROVEEDOR -->
+                        <div class="col-lg-5">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="fw-bold mb-0">Precios Referenciales por Proveedor</h6>
+                                <button type="button" class="btn btn-outline-info btn-sm" onclick="abrirModalVincular()">
+                                    <i class="bi bi-link-45deg me-1"></i> Vincular
+                                </button>
+                            </div>
+
+                            <div class="card">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover mb-0 align-middle">
+                                        <thead>
+                                        <tr>
+                                            <th>Proveedor</th>
+                                            <th>Material</th>
+                                            <th class="text-end">Precio Ref.</th>
+                                            <th class="text-center">Entrega</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        <tr th:if="${#lists.isEmpty(relaciones)}">
+                                            <td colspan="4" class="text-center text-secondary py-4 small">
+                                                Vincula qué materiales vende cada proveedor para autocompletar precios en Compras.
+                                            </td>
+                                        </tr>
+                                        <tr th:each="rel : ${relaciones}">
+                                            <td class="small fw-semibold" th:text="${rel.proveedor.razonSocial}"></td>
+                                            <td class="small">
+                                                <div th:text="${rel.material.nombre}"></div>
+                                                <div class="text-warning" style="font-size: 0.72rem;" th:text="${rel.material.codigo}"></div>
+                                            </td>
+                                            <td class="text-end small fw-bold text-success"
+                                                th:text="${rel.precioReferencia != null ? 'S/ ' + #numbers.formatDecimal(rel.precioReferencia, 1, 2) : '-'}"></td>
+                                            <td class="text-center small text-secondary"
+                                                th:text="${rel.tiempoEntregaDias != null ? rel.tiempoEntregaDias + ' d' : '-'}"></td>
+                                        </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 3: KARDEX / MOVIMIENTOS -->
+                <div class="tab-pane fade" id="paneKardexMat">
+                    <div class="card">
+                        <div class="card-header fw-semibold">Últimos 30 Movimientos de Materia Prima</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Material</th>
+                                    <th>Movimiento</th>
+                                    <th class="text-end">Cantidad</th>
+                                    <th class="text-center">Stock Ant. → Nuevo</th>
+                                    <th>Motivo</th>
+                                    <th>Usuario</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(movimientos)}">
+                                    <td colspan="7" class="text-center text-secondary py-4">Sin movimientos registrados todavía.</td>
+                                </tr>
+                                <tr th:each="mov : ${movimientos}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(mov.fecha, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="small">
+                                        <div class="fw-semibold" th:text="${mov.material.nombre}"></div>
+                                        <div class="text-warning" style="font-size: 0.72rem;" th:text="${mov.material.codigo}"></div>
+                                    </td>
+                                    <td>
+                                        <span class="badge"
+                                              th:classappend="${#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? 'bg-success bg-opacity-25 text-success' : 'bg-danger bg-opacity-25 text-danger'}"
+                                              th:text="${mov.tipoMovimiento == 'ENTRADA_COMPRA' ? 'Compra' :
+                                                        (mov.tipoMovimiento == 'SALIDA_PRODUCCION' ? 'Uso en taller' :
+                                                        (mov.tipoMovimiento == 'ENTRADA_AJUSTE' ? 'Ingreso / Ajuste' : 'Salida / Merma'))}"></span>
+                                    </td>
+                                    <td class="text-end fw-bold"
+                                        th:classappend="${#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? 'text-success' : 'text-danger'}"
+                                        th:text="${(#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? '+' : '-') + #numbers.formatDecimal(mov.cantidad, 1, 2) + ' ' + mov.material.unidad.abreviatura}"></td>
+                                    <td class="text-center small text-secondary"
+                                        th:text="${#numbers.formatDecimal(mov.stockAnterior, 1, 2) + ' → ' + #numbers.formatDecimal(mov.stockNuevo, 1, 2)}"></td>
+                                    <td class="small text-secondary" th:text="${mov.motivo}"></td>
+                                    <td class="small text-secondary" th:text="${mov.usuario.nombreUsuario}"></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL 1: CREAR / EDITAR MATERIAL -->
+<div class="modal fade" id="modalMaterial" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold" id="tituloModalMaterial">
+                    <i class="bi bi-layers-fill text-warning me-2"></i>Nuevo Material
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/materiales/guardar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idMaterial" id="matId" th:value="${materialForm.idMaterial}">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-5">
+                            <label class="form-label small">Código</label>
+                            <input type="text" name="codigo" id="matCodigo" class="form-control form-control-sm"
+                                   th:value="${materialForm.codigo}" placeholder="Ej. MAT-001" required>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label small">Unidad de medida</label>
+                            <select name="idUnidad" id="matUnidad" class="form-select form-select-sm" required>
+                                <option value="">-- Selecciona --</option>
+                                <option th:each="u : ${unidades}" th:value="${u.idUnidad}"
+                                        th:selected="${materialForm.unidad != null and materialForm.unidad.idUnidad == u.idUnidad}"
+                                        th:text="${u.nombre + ' (' + u.abreviatura + ')'}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Nombre del material</label>
+                        <input type="text" name="nombre" id="matNombre" class="form-control form-control-sm"
+                               th:value="${materialForm.nombre}" placeholder="Ej. Cuero Sintético Negro" required>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Costo promedio (S/)</label>
+                            <input type="number" step="0.01" min="0" name="costoPromedio" id="matCosto"
+                                   class="form-control form-control-sm"
+                                   th:value="${materialForm.costoPromedio != null ? materialForm.costoPromedio : 0}" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Stock mínimo de alerta</label>
+                            <input type="number" step="0.01" min="0" name="stockMinimo" id="matMinimo"
+                                   class="form-control form-control-sm"
+                                   th:value="${stockMinimoForm != null ? stockMinimoForm : 10}" required>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label small">Descripción (opcional)</label>
+                        <input type="text" name="descripcion" id="matDesc" class="form-control form-control-sm"
+                               th:value="${materialForm.descripcion}" placeholder="Ej. Rollo x 1.40m / Espesor 1.2mm">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Material</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: MOVIMIENTO DE STOCK (COMPRAR / USAR EN TALLER) -->
+<div class="modal fade" id="modalMovMaterial" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-arrow-left-right text-warning me-2"></i>Actualizar Stock de Material
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/materiales/movimientos}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idMaterial" id="movMatId">
+                    <div class="p-2 px-3 rounded mb-3 small fw-semibold text-warning"
+                         style="background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.25);"
+                         id="movMatLabel">Material</div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">¿Qué hiciste con este material?</label>
+                        <select name="tipoMovimiento" class="form-select form-select-sm" required>
+                            <option value="ENTRADA_COMPRA">➕ Compré material (sumar al almacén)</option>
+                            <option value="SALIDA_PRODUCCION">✂️ Lo entregué al taller para fabricar (restar)</option>
+                            <option value="ENTRADA_AJUSTE">📦 Stock inicial / conteo físico (sumar)</option>
+                            <option value="SALIDA_AJUSTE">⚠️ Material dañado o merma (restar)</option>
+                        </select>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-5">
+                            <label class="form-label small">Cantidad</label>
+                            <input type="number" step="0.01" min="0.01" name="cantidad" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label small">Detalle / Nota (opcional)</label>
+                            <input type="text" name="motivo" class="form-control form-control-sm" placeholder="Ej. Entregado a corte">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Aplicar Movimiento</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 3: CREAR / EDITAR PROVEEDOR -->
+<div class="modal fade" id="modalProveedor" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold" id="tituloModalProveedor">
+                    <i class="bi bi-truck text-warning me-2"></i>Nuevo Proveedor
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/materiales/proveedores/guardar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idProveedor" id="provId" th:value="${proveedorForm.idProveedor}">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-5">
+                            <label class="form-label small">RUC / Documento</label>
+                            <input type="text" name="ruc" id="provRuc" class="form-control form-control-sm"
+                                   th:value="${proveedorForm.ruc}" required maxlength="20">
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label small">Razón Social / Nombre</label>
+                            <input type="text" name="razonSocial" id="provRazon" class="form-control form-control-sm"
+                                   th:value="${proveedorForm.razonSocial}" required maxlength="150">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Teléfono</label>
+                            <input type="text" name="telefono" id="provTel" class="form-control form-control-sm"
+                                   th:value="${proveedorForm.telefono}" maxlength="20">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Correo</label>
+                            <input type="email" name="correo" id="provCorreo" class="form-control form-control-sm"
+                                   th:value="${proveedorForm.correo}" maxlength="150">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label small">Dirección (opcional)</label>
+                        <input type="text" name="direccion" id="provDir" class="form-control form-control-sm"
+                               th:value="${proveedorForm.direccion}" maxlength="250">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Proveedor</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 4: VINCULAR PROVEEDOR - MATERIAL -->
+<div class="modal fade" id="modalVincular" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-link-45deg text-warning me-2"></i>Vincular Material a Proveedor
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/materiales/proveedores/vincular}" method="post">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small">Proveedor</label>
+                        <select name="idProveedor" class="form-select form-select-sm" required>
+                            <option value="">-- Selecciona proveedor --</option>
+                            <option th:each="p : ${proveedoresActivos}" th:value="${p.idProveedor}" th:text="${p.razonSocial}"></option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small">Material que suministra</label>
+                        <select name="idMaterial" class="form-select form-select-sm" required>
+                            <option value="">-- Selecciona material --</option>
+                            <option th:each="mat : ${materialesActivos}" th:value="${mat.idMaterial}"
+                                    th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ')'}"></option>
+                        </select>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="form-label small">Precio referencial (S/)</label>
+                            <input type="number" step="0.01" min="0" name="precioReferencia" class="form-control form-control-sm" placeholder="Ej. 18.50">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Entrega estimada (días)</label>
+                            <input type="number" min="0" name="tiempoEntregaDias" class="form-control form-control-sm" placeholder="Ej. 2">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Vínculo</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    let estMatFiltro = 'TODOS';
+    const autoAbrirMat = /*[[${materialForm.idMaterial != null}]]*/ false;
+    const autoAbrirProv = /*[[${proveedorForm.idProveedor != null}]]*/ false;
+
+    function contarMateriales() {
+        const items = document.querySelectorAll('.item-material');
+        const c = { TODOS: items.length, OK: 0, BAJO: 0, INACTIVO: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('mt-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstadoMat(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estMatFiltro = btn.getAttribute('data-est');
+        filtrarMateriales();
+    }
+
+    function filtrarMateriales() {
+        const txt = (document.getElementById('buscarMaterial').value || '').trim().toLowerCase();
+        const uni = document.getElementById('filtroUnidad').value;
+        const cMin = parseFloat(document.getElementById('matCostoMin').value);
+        const cMax = parseFloat(document.getElementById('matCostoMax').value);
+        const orden = document.getElementById('ordenMateriales').value;
+
+        const cont = document.getElementById('listaTarjetasMateriales');
+        const items = Array.from(cont.querySelectorAll('.item-material'));
+
+        items.sort((a, b) => {
+            const nA = (a.getAttribute('data-nombre') || '').toLowerCase();
+            const nB = (b.getAttribute('data-nombre') || '').toLowerCase();
+            const sA = parseFloat(a.getAttribute('data-stock') || '0');
+            const sB = parseFloat(b.getAttribute('data-stock') || '0');
+            const vA = parseFloat(a.getAttribute('data-valor') || '0');
+            const vB = parseFloat(b.getAttribute('data-valor') || '0');
+            const cA = parseFloat(a.getAttribute('data-costo') || '0');
+            const cB = parseFloat(b.getAttribute('data-costo') || '0');
+            if (orden === 'stock_asc') return sA - sB;
+            if (orden === 'stock_desc') return sB - sA;
+            if (orden === 'valor_desc') return vB - vA;
+            if (orden === 'costo_desc') return cB - cA;
+            return nA.localeCompare(nB);
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            const u = el.getAttribute('data-unidad');
+            const c = parseFloat(el.getAttribute('data-costo') || '0');
+
+            const okEst = (estMatFiltro === 'TODOS' || est === estMatFiltro);
+            const okUni = (!uni || u === uni);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const okMin = (isNaN(cMin) || c >= cMin);
+            const okMax = (isNaN(cMax) || c <= cMax);
+
+            const show = okEst && okUni && okTxt && okMin && okMax;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntMatVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosMat');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosMat() {
+        document.getElementById('buscarMaterial').value = '';
+        document.getElementById('filtroUnidad').value = '';
+        document.getElementById('matCostoMin').value = '';
+        document.getElementById('matCostoMax').value = '';
+        document.getElementById('ordenMateriales').value = 'nombre';
+        const btnTodos = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btnTodos) seleccionarEstadoMat(btnTodos);
+    }
+
+    function abrirModalNuevoMaterial() {
+        document.getElementById('tituloModalMaterial').innerHTML = '<i class="bi bi-layers-fill text-warning me-2"></i>Nuevo Material';
+        document.getElementById('matId').value = '';
+        document.getElementById('matCodigo').value = '';
+        document.getElementById('matNombre').value = '';
+        document.getElementById('matUnidad').selectedIndex = 0;
+        document.getElementById('matCosto').value = '0';
+        document.getElementById('matMinimo').value = '10';
+        document.getElementById('matDesc').value = '';
+        new bootstrap.Modal(document.getElementById('modalMaterial')).show();
+    }
+
+    function abrirModalEditarMaterial(btn) {
+        document.getElementById('tituloModalMaterial').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Material';
+        document.getElementById('matId').value = btn.getAttribute('data-id');
+        document.getElementById('matCodigo').value = btn.getAttribute('data-cod');
+        document.getElementById('matNombre').value = btn.getAttribute('data-nom');
+        document.getElementById('matUnidad').value = btn.getAttribute('data-uni');
+        document.getElementById('matCosto').value = btn.getAttribute('data-costo');
+        document.getElementById('matMinimo').value = btn.getAttribute('data-min');
+        document.getElementById('matDesc').value = btn.getAttribute('data-desc');
+        new bootstrap.Modal(document.getElementById('modalMaterial')).show();
+    }
+
+    function abrirModalMovMaterial(btn) {
+        document.getElementById('movMatId').value = btn.getAttribute('data-id');
+        document.getElementById('movMatLabel').textContent = btn.getAttribute('data-label');
+        new bootstrap.Modal(document.getElementById('modalMovMaterial')).show();
+    }
+
+    function abrirModalNuevoProveedor() {
+        document.getElementById('tituloModalProveedor').innerHTML = '<i class="bi bi-truck text-warning me-2"></i>Nuevo Proveedor';
+        document.getElementById('provId').value = '';
+        document.getElementById('provRuc').value = '';
+        document.getElementById('provRazon').value = '';
+        document.getElementById('provTel').value = '';
+        document.getElementById('provCorreo').value = '';
+        document.getElementById('provDir').value = '';
+        new bootstrap.Modal(document.getElementById('modalProveedor')).show();
+    }
+
+    function abrirModalEditarProveedor(btn) {
+        document.getElementById('tituloModalProveedor').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Proveedor';
+        document.getElementById('provId').value = btn.getAttribute('data-id');
+        document.getElementById('provRuc').value = btn.getAttribute('data-ruc');
+        document.getElementById('provRazon').value = btn.getAttribute('data-razon');
+        document.getElementById('provTel').value = btn.getAttribute('data-tel');
+        document.getElementById('provCorreo').value = btn.getAttribute('data-correo');
+        document.getElementById('provDir').value = btn.getAttribute('data-dir');
+        new bootstrap.Modal(document.getElementById('modalProveedor')).show();
+    }
+
+    function abrirModalVincular() {
+        new bootstrap.Modal(document.getElementById('modalVincular')).show();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarMateriales();
+        if (autoAbrirMat) {
+            document.getElementById('tituloModalMaterial').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Material';
+            new bootstrap.Modal(document.getElementById('modalMaterial')).show();
+        }
+        if (autoAbrirProv) {
+            document.getElementById('tituloModalProveedor').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Proveedor';
+            new bootstrap.Modal(document.getElementById('modalProveedor')).show();
+        }
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

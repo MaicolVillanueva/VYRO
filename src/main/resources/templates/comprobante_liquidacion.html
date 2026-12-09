@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${'Recibo de Liquidación #' + liq.idLiquidacion + ' — VYRO'}">Recibo de Liquidación</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: #0D0F12;
+            color: #111827;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            padding: 1.5rem 1rem 3rem;
+        }
+        .toolbar {
+            max-width: 820px;
+            margin: 0 auto 1.25rem;
+            background: #16191F;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            padding: 0.75rem 1rem;
+            color: #F8FAFC;
+        }
+        .sheet {
+            max-width: 820px;
+            margin: 0 auto;
+            background: #FFFFFF;
+            border-radius: 12px;
+            padding: 2.2rem 2.4rem;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+            transition: max-width 0.2s ease;
+        }
+        .sheet.ticket-mode {
+            max-width: 340px;
+            padding: 1.15rem 1rem;
+            font-size: 0.8rem;
+        }
+        .sheet.ticket-mode .hide-ticket { display: none !important; }
+        .sheet.ticket-mode .doc-header { flex-direction: column; text-align: center; gap: 0.5rem; }
+        .sheet.ticket-mode .doc-box { width: 100%; }
+        .sheet.ticket-mode .firmas-grid { grid-template-columns: 1fr; gap: 2.2rem; }
+        .brand-mark {
+            width: 42px;
+            height: 42px;
+            border-radius: 10px;
+            background: #111827;
+            color: #F59E0B;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+        }
+        .doc-box {
+            border: 2px solid #111827;
+            border-radius: 10px;
+            padding: 0.6rem 1.1rem;
+            text-align: center;
+            min-width: 205px;
+        }
+        .info-panel, .totals-box {
+            background: #F9FAFB;
+            border: 1px solid #E5E7EB;
+            border-radius: 10px;
+            padding: 0.85rem 1rem;
+        }
+        .table-doc th {
+            background: #111827 !important;
+            color: #FFFFFF !important;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            border: none;
+        }
+        .table-doc td { border-color: #E5E7EB; vertical-align: middle; }
+        .firmas-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 3rem;
+            margin-top: 3.2rem;
+        }
+        .firma-linea {
+            border-top: 1px solid #374151;
+            padding-top: 0.4rem;
+            text-align: center;
+            font-size: 0.78rem;
+            color: #4B5563;
+        }
+        @media print {
+            body { background: #FFFFFF !important; padding: 0 !important; }
+            .no-print { display: none !important; }
+            .sheet { box-shadow: none !important; border-radius: 0 !important; margin: 0 auto !important; padding: 0.5rem !important; }
+            .table-doc th {
+                background: #111827 !important;
+                color: #FFFFFF !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="toolbar d-flex justify-content-between align-items-center flex-wrap gap-2 no-print">
+    <div class="d-flex align-items-center gap-2">
+        <a th:href="@{/pagos-trabajadores}" class="btn btn-outline-secondary btn-sm text-light">
+            <i class="bi bi-arrow-left me-1"></i> Volver
+        </a>
+        <span class="small text-secondary d-none d-sm-inline">Constancia de liquidación y pago con espacio para firma</span>
+    </div>
+
+    <div class="d-flex align-items-center gap-2">
+        <div class="btn-group btn-group-sm" role="group">
+            <button type="button" id="btnA4" class="btn btn-warning fw-semibold" onclick="cambiarFormato('a4')">Hoja A4</button>
+            <button type="button" id="btnTicket" class="btn btn-outline-light" onclick="cambiarFormato('ticket')">Ticket 80 mm</button>
+        </div>
+        <button type="button" class="btn btn-success btn-sm px-3 fw-semibold" onclick="window.print()">
+            <i class="bi bi-printer-fill me-1"></i> Imprimir / PDF
+        </button>
+    </div>
+</div>
+
+<div id="hojaComprobante" class="sheet">
+    <!-- Cabecera -->
+    <div class="doc-header d-flex justify-content-between align-items-center pb-3 mb-3 border-bottom border-2 border-dark">
+        <div class="d-flex align-items-center gap-3">
+            <img th:src="@{/img/vyro-logo-horizontal-dark.png}" alt="VYRO"
+                 style="height: 42px; width: auto;">
+            <div>
+                <div class="small text-muted">Recibo de Liquidación y Pago de Personal</div>
+            </div>
+        </div>
+
+        <div class="doc-box">
+            <div class="small fw-bold text-uppercase text-muted">Liquidación</div>
+            <div class="fs-5 fw-bold" th:text="${'LIQ-' + #numbers.formatInteger(liq.idLiquidacion, 4)}">LIQ-0001</div>
+            <div class="small text-muted" th:text="${'Emitida: ' + #temporals.format(liq.fechaGeneracion, 'dd/MM/yyyy')}"></div>
+        </div>
+    </div>
+
+    <!-- Datos del Trabajador -->
+    <div class="info-panel mb-3">
+        <div class="row g-2 small">
+            <div class="col-md-7">
+                <div><span class="text-muted">Trabajador:</span> <strong th:text="${liq.trabajador.nombreCompleto}"></strong></div>
+                <div>
+                    <span class="text-muted" th:text="${liq.trabajador.tipoDocumento + ':'}"></span>
+                    <strong th:text="${liq.trabajador.numeroDocumento}"></strong>
+                    <span th:if="${liq.trabajador.area != null}" class="ms-2 text-muted"
+                          th:text="${'• Área: ' + liq.trabajador.area.nombre}"></span>
+                </div>
+                <div th:if="${liq.trabajador.especialidad != null and !#strings.isEmpty(liq.trabajador.especialidad)}" class="hide-ticket">
+                    <span class="text-muted">Especialidad:</span> <span th:text="${liq.trabajador.especialidad}"></span>
+                </div>
+            </div>
+            <div class="col-md-5 text-md-end">
+                <div>
+                    <span class="text-muted">Periodo:</span>
+                    <strong th:text="${#temporals.format(liq.fechaInicio, 'dd/MM/yyyy') + ' al ' + #temporals.format(liq.fechaFin, 'dd/MM/yyyy')}"></strong>
+                </div>
+                <div>
+                    <span class="text-muted">Estado de pago:</span>
+                    <strong th:text="${liq.estado}"></strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 1. Detalle de Producción / Destajo Incluido -->
+    <div class="small fw-bold mb-1">1. Detalle de Trabajo / Destajo del Periodo</div>
+    <div class="table-responsive mb-3">
+        <table class="table table-sm table-doc mb-0">
+            <thead>
+            <tr>
+                <th>Fecha</th>
+                <th>Concepto / Modalidad</th>
+                <th class="text-center">Cant.</th>
+                <th class="text-end hide-ticket">Tarifa</th>
+                <th class="text-end">Generado</th>
+            </tr>
+            </thead>
+            <tbody class="small">
+            <tr th:if="${#lists.isEmpty(trabajos)}">
+                <td colspan="5" class="text-center text-muted py-2">Sin detalle de registros asociados.</td>
+            </tr>
+            <tr th:each="reg : ${trabajos}">
+                <td class="text-muted text-nowrap" th:text="${#temporals.format(reg.fecha, 'dd/MM/yyyy')}"></td>
+                <td>
+                    <span class="fw-semibold" th:text="${#strings.replace(reg.unidadCalculo, '_', ' ')}"></span>
+                    <span th:if="${reg.etapa != null}" class="text-muted" th:text="${' — ' + reg.etapa.nombre}"></span>
+                    <div th:if="${reg.observacion != null and !#strings.isEmpty(reg.observacion)}"
+                         class="text-muted" style="font-size: 0.74rem;" th:text="${reg.observacion}"></div>
+                </td>
+                <td class="text-center fw-semibold" th:text="${#numbers.formatDecimal(reg.cantidad, 1, 2)}"></td>
+                <td class="text-end text-nowrap hide-ticket" th:text="${'S/ ' + #numbers.formatDecimal(reg.tarifa.monto, 1, 2)}"></td>
+                <td class="text-end fw-semibold text-nowrap" th:text="${'S/ ' + #numbers.formatDecimal(reg.montoGenerado, 1, 2)}"></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 2. Adelantos y Descuentos Aplicados -->
+    <div th:if="${!#lists.isEmpty(movimientos)}" class="mb-3">
+        <div class="small fw-bold mb-1">2. Adelantos y Descuentos Aplicados</div>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0 small">
+                <thead class="table-light">
+                <tr>
+                    <th>Fecha</th>
+                    <th>Tipo</th>
+                    <th>Motivo</th>
+                    <th class="text-end">Importe</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="mov : ${movimientos}">
+                    <td class="text-muted text-nowrap" th:text="${#temporals.format(mov.fecha, 'dd/MM/yyyy')}"></td>
+                    <td class="fw-semibold" th:text="${mov.tipoMovimiento}"></td>
+                    <td th:text="${mov.motivo != null ? mov.motivo : '-'}"></td>
+                    <td class="text-end fw-semibold text-danger text-nowrap"
+                        th:text="${'- S/ ' + #numbers.formatDecimal(mov.monto, 1, 2)}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Resumen Económico y Pagos Realizados -->
+    <div class="row g-3 align-items-start">
+        <div class="col-md-7">
+            <div class="small fw-bold mb-1">Pagos Entregados sobre esta Liquidación</div>
+            <div th:if="${#lists.isEmpty(liq.pagos)}" class="small text-muted">
+                Aún no se han entregado pagos sobre esta liquidación.
+            </div>
+            <div th:each="pg : ${liq.pagos}" class="d-flex justify-content-between small py-1 border-bottom">
+                <span>
+                    <strong th:text="${pg.metodoPago}"></strong>
+                    <span class="text-muted" th:text="${' (' + #temporals.format(pg.fecha, 'dd/MM/yyyy HH:mm') + ')'}"></span>
+                    <span th:if="${pg.referencia != null and !#strings.isEmpty(pg.referencia)}"
+                          class="text-muted" th:text="${' • Ref: ' + pg.referencia}"></span>
+                </span>
+                <strong th:text="${'S/ ' + #numbers.formatDecimal(pg.monto, 1, 2)}"></strong>
+            </div>
+        </div>
+
+        <div class="col-md-5">
+            <div class="totals-box small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span class="text-muted">Monto bruto generado:</span>
+                    <strong th:text="${'S/ ' + #numbers.formatDecimal(liq.montoBruto, 1, 2)}"></strong>
+                </div>
+                <div class="d-flex justify-content-between mb-1" th:if="${liq.montoAdelantos > 0}">
+                    <span class="text-muted">(-) Adelantos:</span>
+                    <strong class="text-danger" th:text="${'- S/ ' + #numbers.formatDecimal(liq.montoAdelantos, 1, 2)}"></strong>
+                </div>
+                <div class="d-flex justify-content-between mb-1" th:if="${liq.montoDescuentos > 0}">
+                    <span class="text-muted">(-) Descuentos:</span>
+                    <strong class="text-danger" th:text="${'- S/ ' + #numbers.formatDecimal(liq.montoDescuentos, 1, 2)}"></strong>
+                </div>
+                <div class="d-flex justify-content-between pt-2 mt-1 border-top border-dark fs-6 fw-bold">
+                    <span>NETO A PAGAR:</span>
+                    <span th:text="${'S/ ' + #numbers.formatDecimal(liq.montoNeto, 1, 2)}"></span>
+                </div>
+                <div class="d-flex justify-content-between mt-2">
+                    <span class="text-muted">Total pagado:</span>
+                    <strong class="text-success" th:text="${'S/ ' + #numbers.formatDecimal(liq.totalPagado, 1, 2)}"></strong>
+                </div>
+                <div class="d-flex justify-content-between" th:if="${liq.saldoPendiente > 0}">
+                    <span class="text-muted">Saldo pendiente:</span>
+                    <strong class="text-danger" th:text="${'S/ ' + #numbers.formatDecimal(liq.saldoPendiente, 1, 2)}"></strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Espacio para Firma -->
+    <div class="firmas-grid">
+        <div class="firma-linea">
+            Pagado por — Administración VYRO
+        </div>
+        <div class="firma-linea">
+            Recibí conforme — <strong th:text="${liq.trabajador.nombreCompleto}"></strong><br>
+            <span th:text="${liq.trabajador.tipoDocumento + ': ' + liq.trabajador.numeroDocumento}"></span>
+        </div>
+    </div>
+</div>
+
+<script>
+    function cambiarFormato(modo) {
+        const hoja = document.getElementById('hojaComprobante');
+        const btnA4 = document.getElementById('btnA4');
+        const btnTk = document.getElementById('btnTicket');
+        const esTicket = (modo === 'ticket');
+        hoja.classList.toggle('ticket-mode', esTicket);
+        btnA4.className = esTicket ? 'btn btn-outline-light' : 'btn btn-warning fw-semibold';
+        btnTk.className = esTicket ? 'btn btn-warning fw-semibold' : 'btn btn-outline-light';
+    }
+</script>
+</body>
+</html>

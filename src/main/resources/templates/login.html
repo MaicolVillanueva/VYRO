@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Iniciar sesión')}"></head>
+<body class="d-flex align-items-center justify-content-center vh-100 p-3"
+      style="background: radial-gradient(circle at top, rgba(245, 158, 11, 0.14), transparent 50%), #0D0F12;">
+
+<div class="card p-4 p-md-5 w-100"
+     style="max-width: 420px; background: #16191F; border: 1px solid rgba(245, 158, 11, 0.24); border-radius: 18px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);">
+    <div class="text-center mb-4">
+        <img th:src="@{/img/vyro-logo-horizontal-white.png}" alt="VYRO"
+             class="d-block mx-auto mb-3" style="width: 220px; max-width: 100%; height: auto;">
+        <p class="text-secondary small mb-0">Sistema de Gestión para Taller de Calzado</p>
+    </div>
+
+    <div th:if="${param.error}" class="alert alert-danger py-2 small">
+        <i class="bi bi-exclamation-triangle-fill me-1"></i> Usuario o contraseña incorrectos, o cuenta desactivada.
+    </div>
+    <div th:if="${param.logout}" class="alert alert-success py-2 small">
+        <i class="bi bi-check-circle-fill me-1"></i> Sesión cerrada correctamente.
+    </div>
+
+    <form th:action="@{/login}" method="post">
+        <div class="mb-3">
+            <label class="form-label small">Usuario o correo</label>
+            <div class="input-group">
+                <span class="input-group-text bg-dark border-secondary border-opacity-50 text-secondary">
+                    <i class="bi bi-person"></i>
+                </span>
+                <input type="text" name="username" class="form-control" placeholder="Ej. admin" required autofocus>
+            </div>
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label small">Contraseña</label>
+            <div class="input-group">
+                <span class="input-group-text bg-dark border-secondary border-opacity-50 text-secondary">
+                    <i class="bi bi-lock"></i>
+                </span>
+                <input type="password" name="password" id="loginPassword" class="form-control" placeholder="••••••••" required>
+                <button type="button" class="btn btn-outline-secondary" onclick="toggleVerClave()" tabindex="-1">
+                    <i class="bi bi-eye" id="icoVerClave"></i>
+                </button>
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100 py-2 fw-bold">
+            Ingresar al taller <i class="bi bi-arrow-right ms-1"></i>
+        </button>
+    </form>
+</div>
+
+<script>
+    function toggleVerClave() {
+        const inp = document.getElementById('loginPassword');
+        const ico = document.getElementById('icoVerClave');
+        const visible = inp.type === 'text';
+        inp.type = visible ? 'password' : 'text';
+        ico.className = visible ? 'bi bi-eye' : 'bi bi-eye-slash';
+    }
+</script>
+</body>
+</html>

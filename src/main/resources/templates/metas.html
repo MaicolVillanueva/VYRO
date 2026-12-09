@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Metas y Crecimiento')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('metas')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Metas Comerciales y Crecimiento')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR: PERIODO Y BOTÓN CONFIGURAR META -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <h4 class="mb-0 fw-bold">Metas</h4>
+                    <span class="sf-total-pill">
+                        Periodo:
+                        <strong class="text-warning"
+                                th:text="${(mesSel == 1 ? 'Enero' : (mesSel == 2 ? 'Febrero' : (mesSel == 3 ? 'Marzo' : (mesSel == 4 ? 'Abril' : (mesSel == 5 ? 'Mayo' : (mesSel == 6 ? 'Junio' : (mesSel == 7 ? 'Julio' : (mesSel == 8 ? 'Agosto' : (mesSel == 9 ? 'Septiembre' : (mesSel == 10 ? 'Octubre' : (mesSel == 11 ? 'Noviembre' : 'Diciembre'))))))))))) + ' ' + anioSel}"></strong>
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 justify-content-end">
+                    <form th:action="@{/metas}" method="get" class="d-flex align-items-center gap-2">
+                        <select name="mes" class="form-select form-select-sm" style="width: 145px;" onchange="this.form.submit()">
+                            <option value="1" th:selected="${mesSel == 1}">Enero</option>
+                            <option value="2" th:selected="${mesSel == 2}">Febrero</option>
+                            <option value="3" th:selected="${mesSel == 3}">Marzo</option>
+                            <option value="4" th:selected="${mesSel == 4}">Abril</option>
+                            <option value="5" th:selected="${mesSel == 5}">Mayo</option>
+                            <option value="6" th:selected="${mesSel == 6}">Junio</option>
+                            <option value="7" th:selected="${mesSel == 7}">Julio</option>
+                            <option value="8" th:selected="${mesSel == 8}">Agosto</option>
+                            <option value="9" th:selected="${mesSel == 9}">Septiembre</option>
+                            <option value="10" th:selected="${mesSel == 10}">Octubre</option>
+                            <option value="11" th:selected="${mesSel == 11}">Noviembre</option>
+                            <option value="12" th:selected="${mesSel == 12}">Diciembre</option>
+                        </select>
+                        <input type="number" name="anio" min="2020" max="2100" th:value="${anioSel}"
+                               class="form-control form-control-sm" style="width: 90px;" onchange="this.form.submit()">
+                    </form>
+
+                    <button type="button" class="btn btn-success btn-sm px-3 d-flex align-items-center gap-1"
+                            onclick="abrirModalMetaActual()">
+                        <i class="bi bi-bullseye"></i>
+                        <span th:text="${resumen.tieneMeta ? 'Editar Meta del Mes' : '+ Configurar Meta'}">Configurar Meta</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4 KPIs PRINCIPALES DEL MES -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Pares Vendidos</div>
+                                <div class="fs-4 fw-bold text-white" th:text="${resumen.paresVendidos + ' pares'}">0 pares</div>
+                                <div class="small text-secondary mt-1" th:if="${resumen.tieneMeta}">
+                                    Meta: <strong class="text-warning" th:text="${resumen.metaPares}">0</strong>
+                                    (<span th:text="${resumen.pctPares + '%'}">0%</span>)
+                                </div>
+                                <div class="small text-secondary mt-1" th:unless="${resumen.tieneMeta}">Sin meta definida</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-box-seam-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Facturación del Mes</div>
+                                <div class="fs-4 fw-bold text-success"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(resumen.ingresosVendidos, 1, 2)}">S/ 0.00</div>
+                                <div class="small text-secondary mt-1" th:if="${resumen.tieneMeta}">
+                                    Meta: <strong class="text-light" th:text="${'S/ ' + #numbers.formatDecimal(resumen.metaIngresos, 1, 2)}"></strong>
+                                    (<span th:text="${resumen.pctIngresos + '%'}">0%</span>)
+                                </div>
+                                <div class="small text-secondary mt-1" th:unless="${resumen.tieneMeta}">Sin meta definida</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-25 text-success"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-cash-coin"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100" style="border-color: rgba(245, 158, 11, 0.35);">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Ritmo Diario Necesario Hoy</div>
+                                <div class="fs-4 fw-bold text-warning"
+                                     th:text="${resumen.tieneMeta ? resumen.nuevaDiariaPares + ' pares/día' : '—'}">—</div>
+                                <div class="small text-success mt-1" th:if="${resumen.tieneMeta}"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(resumen.nuevaDiariaIngresos, 1, 2) + ' por día'}"></div>
+                                <div class="small text-secondary mt-1" th:unless="${resumen.tieneMeta}">Configura tu meta</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-speedometer2"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Días Útiles Restantes</div>
+                                <div class="fs-4 fw-bold text-info" th:text="${resumen.diasRestantes + ' días'}">0 días</div>
+                                <div class="small text-secondary mt-1"
+                                     th:text="${'De ' + resumen.diasOperativosMes + ' días operativos en el mes'}"></div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-25 text-info"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-calendar2-week-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneAvance" type="button">
+                        <i class="bi bi-bullseye me-1"></i> Avance y Ritmo del Mes
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneCrecimiento" type="button">
+                        <i class="bi bi-graph-up-arrow me-1"></i> Crecimiento y Comparativas
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneHistorialMetas" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Historial de Metas
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(historialMetas)}">0</span>
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: AVANCE Y RITMO DEL MES -->
+                <div class="tab-pane fade show active" id="paneAvance">
+                    <!-- Estado vacío si aún no hay meta para este mes -->
+                    <div th:if="${!resumen.tieneMeta}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-bullseye fs-1 text-warning opacity-75 d-block mb-3"></i>
+                            <h5 class="fw-bold mb-1">Aún no has definido una meta para este periodo</h5>
+                            <p class="small text-secondary mb-3 mx-auto" style="max-width: 460px;">
+                                Establece cuántos pares o soles quieres vender este mes y VYRO calculará tu objetivo semanal
+                                y el ritmo diario exacto que necesitas desde hoy.
+                            </p>
+                            <button type="button" class="btn btn-success btn-sm px-4" onclick="abrirModalMetaActual()">
+                                <i class="bi bi-plus-lg me-1"></i> Configurar Meta Ahora
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Panel de avance cuando sí hay meta -->
+                    <div th:if="${resumen.tieneMeta}" class="sf-stagger">
+                        <!-- Dos tarjetas grandes de progreso: Pares y Facturación -->
+                        <div class="row g-4 mb-4">
+                            <div class="col-lg-6">
+                                <div class="card h-100">
+                                    <div class="card-body">
+                                        <div class="d-flex justify-content-between align-items-center mb-3">
+                                            <div>
+                                                <div class="sf-metric-label mb-1">Objetivo en Volumen</div>
+                                                <h5 class="fw-bold mb-0">Meta de Pares</h5>
+                                            </div>
+                                            <span class="badge fs-6 px-3 py-2"
+                                                  th:classappend="${resumen.pctPares >= 100 ? 'bg-success bg-opacity-25 text-success' : 'bg-warning bg-opacity-25 text-warning'}"
+                                                  th:text="${resumen.pctPares + '%'}">0%</span>
+                                        </div>
+
+                                        <div class="d-flex justify-content-between align-items-baseline mb-2">
+                                            <div>
+                                                <span class="fs-3 fw-bold text-white" th:text="${resumen.paresVendidos}">0</span>
+                                                <span class="small text-secondary ms-1" th:text="${'de ' + resumen.metaPares + ' pares'}"></span>
+                                            </div>
+                                            <div class="small" th:if="${resumen.faltantePares > 0}">
+                                                Faltan <strong class="text-warning" th:text="${resumen.faltantePares + ' pares'}"></strong>
+                                            </div>
+                                            <div class="small text-success fw-semibold" th:if="${resumen.faltantePares == 0}">
+                                                <i class="bi bi-check-circle-fill me-1"></i>¡Meta cumplida!
+                                            </div>
+                                        </div>
+
+                                        <div class="progress" style="height: 12px; border-radius: 999px; background: rgba(255,255,255,0.08);">
+                                            <div class="progress-bar"
+                                                 th:classappend="${resumen.pctPares >= 100 ? 'bg-success' : 'bg-warning'}"
+                                                 th:style="${'width: ' + resumen.barraPares + '%; border-radius: 999px;'}"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-lg-6">
+                                <div class="card h-100">
+                                    <div class="card-body">
+                                        <div class="d-flex justify-content-between align-items-center mb-3">
+                                            <div>
+                                                <div class="sf-metric-label mb-1">Objetivo en Ingresos</div>
+                                                <h5 class="fw-bold mb-0">Meta de Facturación</h5>
+                                            </div>
+                                            <span class="badge fs-6 px-3 py-2"
+                                                  th:classappend="${resumen.pctIngresos >= 100 ? 'bg-success bg-opacity-25 text-success' : 'bg-info bg-opacity-25 text-info'}"
+                                                  th:text="${resumen.pctIngresos + '%'}">0%</span>
+                                        </div>
+
+                                        <div class="d-flex justify-content-between align-items-baseline mb-2">
+                                            <div>
+                                                <span class="fs-3 fw-bold text-success"
+                                                      th:text="${'S/ ' + #numbers.formatDecimal(resumen.ingresosVendidos, 1, 2)}">S/ 0.00</span>
+                                                <span class="small text-secondary ms-1"
+                                                      th:text="${'de S/ ' + #numbers.formatDecimal(resumen.metaIngresos, 1, 2)}"></span>
+                                            </div>
+                                            <div class="small" th:if="${resumen.faltanteIngresos > 0}">
+                                                Faltan <strong class="text-warning"
+                                                               th:text="${'S/ ' + #numbers.formatDecimal(resumen.faltanteIngresos, 1, 2)}"></strong>
+                                            </div>
+                                            <div class="small text-success fw-semibold" th:if="${resumen.faltanteIngresos == 0}">
+                                                <i class="bi bi-check-circle-fill me-1"></i>¡Meta cumplida!
+                                            </div>
+                                        </div>
+
+                                        <div class="progress" style="height: 12px; border-radius: 999px; background: rgba(255,255,255,0.08);">
+                                            <div class="progress-bar bg-success"
+                                                 th:style="${'width: ' + resumen.barraIngresos + '%; border-radius: 999px;'}"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- DESGLOSE DE RITMO: SEMANAL / DIARIO INICIAL / RECALCULADO HOY -->
+                        <div class="card">
+                            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <span class="fw-semibold">
+                                    <i class="bi bi-lightning-charge-fill text-warning me-1"></i> Plan de Ritmo Comercial
+                                </span>
+                                <span class="small text-secondary">
+                                    Jornada configurada:
+                                    <strong class="text-light" th:text="${resumen.meta.diasOperativosSemana + ' días/semana'}"></strong>
+                                    <span th:if="${resumen.meta.crecimientoEsperadoPct > 0}">
+                                        • Crecimiento esperado:
+                                        <strong class="text-success" th:text="${'+' + resumen.meta.crecimientoEsperadoPct + '%'}"></strong>
+                                    </span>
+                                </span>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-3">
+                                    <div class="col-md-4">
+                                        <div class="p-3 rounded-3 h-100"
+                                             style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.08);">
+                                            <div class="sf-metric-label mb-1">Meta Semanal</div>
+                                            <div class="fs-4 fw-bold text-white" th:text="${resumen.metaSemanalPares + ' pares'}">0</div>
+                                            <div class="small text-success fw-semibold mt-1"
+                                                 th:text="${'S/ ' + #numbers.formatDecimal(resumen.metaSemanalIngresos, 1, 2) + ' / semana'}"></div>
+                                            <div class="small text-secondary mt-2">Referencia para cerrar cada sábado.</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-4">
+                                        <div class="p-3 rounded-3 h-100"
+                                             style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.08);">
+                                            <div class="sf-metric-label mb-1">Meta Diaria Inicial</div>
+                                            <div class="fs-4 fw-bold text-light" th:text="${resumen.metaDiariaBasePares + ' pares/día'}">0</div>
+                                            <div class="small text-secondary fw-semibold mt-1"
+                                                 th:text="${'S/ ' + #numbers.formatDecimal(resumen.metaDiariaBaseIngresos, 1, 2) + ' / día'}"></div>
+                                            <div class="small text-secondary mt-2">Promedio al iniciar el mes (sin atrasos).</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-4">
+                                        <div class="p-3 rounded-3 h-100"
+                                             style="background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.4);">
+                                            <div class="sf-metric-label text-warning mb-1">Ritmo Diario Recalculado Hoy</div>
+                                            <div class="fs-4 fw-bold text-warning" th:text="${resumen.nuevaDiariaPares + ' pares/día'}">0</div>
+                                            <div class="small text-success fw-semibold mt-1"
+                                                 th:text="${'S/ ' + #numbers.formatDecimal(resumen.nuevaDiariaIngresos, 1, 2) + ' / día'}"></div>
+                                            <div class="small text-secondary mt-2">
+                                                Ajustado a los <strong class="text-light" th:text="${resumen.diasRestantes}">0</strong> días útiles que quedan.
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div th:if="${resumen.meta.observacion != null and !#strings.isEmpty(resumen.meta.observacion)}"
+                                     class="mt-3 pt-3 border-top border-secondary border-opacity-25 small text-warning">
+                                    <i class="bi bi-chat-left-text me-1"></i>
+                                    <strong>Nota de la meta:</strong>
+                                    <span class="text-light" th:text="${resumen.meta.observacion}"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: COMPARATIVAS DE CRECIMIENTO -->
+                <div class="tab-pane fade" id="paneCrecimiento">
+                    <div class="row g-3 sf-stagger">
+                        <div th:each="cmp : ${comparativas}" class="col-md-6">
+                            <div class="sf-order-card h-100 mb-0">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <div class="fw-bold text-white" th:text="${cmp.titulo}"></div>
+                                    <span class="badge px-2 py-1"
+                                          th:classappend="${cmp.tendencia == 'CRECIMIENTO' ? 'bg-success bg-opacity-25 text-success' :
+                                                          (cmp.tendencia == 'DISMINUCION' ? 'bg-danger bg-opacity-25 text-danger' : 'bg-secondary bg-opacity-25 text-secondary')}">
+                                        <i class="bi me-1"
+                                           th:classappend="${cmp.tendencia == 'CRECIMIENTO' ? 'bi-arrow-up-right' :
+                                                           (cmp.tendencia == 'DISMINUCION' ? 'bi-arrow-down-right' : 'bi-dash')}"></i>
+                                        <span th:text="${cmp.tendencia == 'CRECIMIENTO' ? 'Crecimiento' : (cmp.tendencia == 'DISMINUCION' ? 'Disminución' : 'Estable')}"></span>
+                                    </span>
+                                </div>
+
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <div class="p-3 rounded-3"
+                                             style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.06);">
+                                            <div class="sf-metric-label mb-1">Ingresos</div>
+                                            <div class="fs-5 fw-bold text-success"
+                                                 th:text="${'S/ ' + #numbers.formatDecimal(cmp.ingresosActual, 1, 2)}"></div>
+                                            <div class="small text-secondary mt-1"
+                                                 th:text="${'Previo: S/ ' + #numbers.formatDecimal(cmp.ingresosAnterior, 1, 2)}"></div>
+                                            <div class="small fw-bold mt-1"
+                                                 th:classappend="${cmp.variacionIngresosPct > 0 ? 'text-success' : (cmp.variacionIngresosPct < 0 ? 'text-danger' : 'text-secondary')}"
+                                                 th:text="${(cmp.variacionIngresosPct > 0 ? '+' : '') + cmp.variacionIngresosPct + '%'}"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-6">
+                                        <div class="p-3 rounded-3"
+                                             style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.06);">
+                                            <div class="sf-metric-label mb-1">Pares Vendidos</div>
+                                            <div class="fs-5 fw-bold text-white" th:text="${cmp.paresActual + ' pares'}"></div>
+                                            <div class="small text-secondary mt-1" th:text="${'Previo: ' + cmp.paresAnterior + ' pares'}"></div>
+                                            <div class="small fw-bold mt-1"
+                                                 th:classappend="${cmp.variacionParesPct > 0 ? 'text-success' : (cmp.variacionParesPct < 0 ? 'text-danger' : 'text-secondary')}"
+                                                 th:text="${(cmp.variacionParesPct > 0 ? '+' : '') + cmp.variacionParesPct + '%'}"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 3: HISTORIAL DE METAS -->
+                <div class="tab-pane fade" id="paneHistorialMetas">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <div class="sf-orders-search" style="max-width: 320px;">
+                            <i class="bi bi-search"></i>
+                            <input type="text" id="buscarMetaHist" placeholder="Filtrar por mes, año o nota..." oninput="filtrarHistorialMetas()">
+                        </div>
+                        <button type="button" class="btn btn-success btn-sm px-3" onclick="abrirModalNuevaMetaVacia()">
+                            <i class="bi bi-plus-lg me-1"></i> Programar Otro Mes
+                        </button>
+                    </div>
+
+                    <div th:if="${#lists.isEmpty(historialMetas)}" class="card">
+                        <div class="card-body text-center text-secondary py-4 small">
+                            Aún no tienes metas registradas en el historial.
+                        </div>
+                    </div>
+
+                    <div id="listaHistorialMetas" class="sf-stagger">
+                        <div th:each="mh : ${historialMetas}" class="sf-order-card item-meta-hist">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="d-flex align-items-center gap-3">
+                                    <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                         style="width: 52px; height: 52px; border-radius: 12px; font-size: 1.2rem;">
+                                        <i class="bi bi-bullseye"></i>
+                                    </div>
+                                    <div>
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                            <span class="fw-bold fs-6 text-white" th:text="${mh.nombreMes + ' ' + mh.anio}"></span>
+                                            <span th:if="${mh.anio == anioSel and mh.mes == mesSel}"
+                                                  class="badge bg-warning bg-opacity-25 text-warning">En pantalla</span>
+                                        </div>
+                                        <div class="small text-secondary d-flex flex-wrap gap-2 mt-1">
+                                            <span><i class="bi bi-calendar-week me-1"></i><span th:text="${mh.diasOperativosSemana + ' días/sem'}"></span></span>
+                                            <span th:if="${mh.crecimientoEsperadoPct > 0}" class="text-success"
+                                                  th:text="${'• Crecimiento +' + mh.crecimientoEsperadoPct + '%'}"></span>
+                                            <span th:if="${mh.observacion != null and !#strings.isEmpty(mh.observacion)}"
+                                                  th:text="${'• ' + mh.observacion}"></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center flex-wrap gap-4">
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Meta Pares</div>
+                                        <div class="sf-metric-value fs-6 text-warning" th:text="${mh.metaPares + ' pares'}"></div>
+                                    </div>
+
+                                    <div class="text-end" style="min-width: 110px;">
+                                        <div class="sf-metric-label">Meta Ingresos</div>
+                                        <div class="sf-metric-value fs-6 text-success"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(mh.metaIngresos, 1, 2)}"></div>
+                                    </div>
+
+                                    <div class="d-flex align-items-center gap-2">
+                                        <a th:href="@{/metas(anio=${mh.anio}, mes=${mh.mes})}"
+                                           class="btn btn-outline-info btn-sm">Ver avance</a>
+                                        <button type="button" class="btn btn-primary btn-sm"
+                                                th:attr="data-anio=${mh.anio},
+                                                         data-mes=${mh.mes},
+                                                         data-pares=${mh.metaPares},
+                                                         data-ingresos=${mh.metaIngresos},
+                                                         data-crec=${mh.crecimientoEsperadoPct},
+                                                         data-dias=${mh.diasOperativosSemana},
+                                                         data-obs=${mh.observacion != null ? mh.observacion : ''}"
+                                                onclick="abrirModalEditarMetaHist(this)" title="Editar esta meta">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL: CONFIGURAR / EDITAR META COMERCIAL -->
+<div class="modal fade" id="modalMeta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(245,158,11,0.3); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-bullseye text-warning me-2"></i>Configurar Meta Comercial
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/metas/guardar}" method="post">
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label small">Mes</label>
+                            <select name="mes" id="mMes" class="form-select form-select-sm" required>
+                                <option value="1">Enero</option>
+                                <option value="2">Febrero</option>
+                                <option value="3">Marzo</option>
+                                <option value="4">Abril</option>
+                                <option value="5">Mayo</option>
+                                <option value="6">Junio</option>
+                                <option value="7">Julio</option>
+                                <option value="8">Agosto</option>
+                                <option value="9">Septiembre</option>
+                                <option value="10">Octubre</option>
+                                <option value="11">Noviembre</option>
+                                <option value="12">Diciembre</option>
+                            </select>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small">Año</label>
+                            <input type="number" name="anio" id="mAnio" min="2020" max="2100" class="form-control form-control-sm" required>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Meta de pares</label>
+                            <input type="number" min="0" name="metaPares" id="mPares"
+                                   class="form-control form-control-sm" required oninput="actualizarPreviewMeta()">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Meta de ingresos (S/)</label>
+                            <input type="number" step="0.01" min="0" name="metaIngresos" id="mIngresos"
+                                   class="form-control form-control-sm" required oninput="actualizarPreviewMeta()">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Días operativos / semana</label>
+                            <select name="diasOperativosSemana" id="mDias" class="form-select form-select-sm" onchange="actualizarPreviewMeta()">
+                                <option value="5">5 días (Lun–Vie)</option>
+                                <option value="6">6 días (Lun–Sáb)</option>
+                                <option value="7">7 días (Lun–Dom)</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Crecimiento esperado (%)</label>
+                            <input type="number" step="0.1" min="0" name="crecimientoEsperadoPct" id="mCrec"
+                                   class="form-control form-control-sm" placeholder="Ej. 15">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Nota / Campaña (opcional)</label>
+                        <input type="text" name="observacion" id="mObs" class="form-control form-control-sm"
+                               placeholder="Ej. Campaña escolar / Navidad" maxlength="300">
+                    </div>
+
+                    <!-- Vista previa rápida del ritmo estimado -->
+                    <div class="p-3 rounded small"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+                        <div class="text-warning fw-semibold mb-1">Estimación rápida de ritmo:</div>
+                        <div class="d-flex justify-content-between">
+                            <span class="text-secondary">Semanal aprox.:</span>
+                            <strong class="text-white" id="prevSemanal">0 pares • S/ 0.00</strong>
+                        </div>
+                        <div class="d-flex justify-content-between mt-1">
+                            <span class="text-secondary">Diario aprox.:</span>
+                            <strong class="text-success" id="prevDiario">0 pares/día • S/ 0.00</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Meta</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    const metaActualData = {
+        anio: /*[[${anioSel}]]*/ 2026,
+        mes: /*[[${mesSel}]]*/ 12,
+        pares: /*[[${resumen.meta != null ? resumen.meta.metaPares : 300}]]*/ 300,
+        ingresos: /*[[${resumen.meta != null ? resumen.meta.metaIngresos : 25000}]]*/ 25000,
+        crec: /*[[${resumen.meta != null ? resumen.meta.crecimientoEsperadoPct : 10}]]*/ 10,
+        dias: /*[[${resumen.meta != null ? resumen.meta.diasOperativosSemana : 6}]]*/ 6,
+        obs: /*[[${resumen.meta != null and resumen.meta.observacion != null ? resumen.meta.observacion : ''}]]*/ ''
+    };
+
+    function abrirModalMetaActual() {
+        cargarDatosModalMeta(
+            metaActualData.anio, metaActualData.mes, metaActualData.pares,
+            metaActualData.ingresos, metaActualData.crec, metaActualData.dias, metaActualData.obs
+        );
+    }
+
+    function abrirModalNuevaMetaVacia() {
+        cargarDatosModalMeta(metaActualData.anio, metaActualData.mes, 300, 25000, 10, 6, '');
+    }
+
+    function abrirModalEditarMetaHist(btn) {
+        cargarDatosModalMeta(
+            btn.getAttribute('data-anio'),
+            btn.getAttribute('data-mes'),
+            btn.getAttribute('data-pares'),
+            btn.getAttribute('data-ingresos'),
+            btn.getAttribute('data-crec'),
+            btn.getAttribute('data-dias'),
+            btn.getAttribute('data-obs')
+        );
+    }
+
+    function cargarDatosModalMeta(anio, mes, pares, ingresos, crec, dias, obs) {
+        document.getElementById('mAnio').value = anio;
+        document.getElementById('mMes').value = mes;
+        document.getElementById('mPares').value = pares;
+        document.getElementById('mIngresos').value = ingresos;
+        document.getElementById('mCrec').value = crec;
+        document.getElementById('mDias').value = dias;
+        document.getElementById('mObs').value = obs || '';
+        actualizarPreviewMeta();
+        new bootstrap.Modal(document.getElementById('modalMeta')).show();
+    }
+
+    function actualizarPreviewMeta() {
+        const pares = parseFloat(document.getElementById('mPares').value || '0');
+        const ing = parseFloat(document.getElementById('mIngresos').value || '0');
+        const diasSem = parseInt(document.getElementById('mDias').value || '6', 10);
+        const diasMesAprox = Math.round((30 / 7) * diasSem);
+        const semMes = Math.max(diasMesAprox / diasSem, 1);
+
+        const semP = (pares / semMes).toFixed(1);
+        const semI = (ing / semMes).toFixed(2);
+        const diaP = (pares / Math.max(diasMesAprox, 1)).toFixed(1);
+        const diaI = (ing / Math.max(diasMesAprox, 1)).toFixed(2);
+
+        document.getElementById('prevSemanal').textContent = `${semP} pares • S/ ${semI}`;
+        document.getElementById('prevDiario').textContent = `${diaP} pares/día • S/ ${diaI}`;
+    }
+
+    function filtrarHistorialMetas() {
+        const txt = (document.getElementById('buscarMetaHist').value || '').trim().toLowerCase();
+        document.querySelectorAll('.item-meta-hist').forEach(el => {
+            el.style.display = (!txt || el.textContent.toLowerCase().includes(txt)) ? '' : 'none';
+        });
+    }
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

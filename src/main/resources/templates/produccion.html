@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Producción y Calidad')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('produccion')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Producción, Lotes y Control de Calidad')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Producción</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntProdVisibles"
+                                th:text="${tabActiva == 'lotes' ? #lists.size(lotes) : (tabActiva == 'calidad' ? #lists.size(lotesCalidad) : #lists.size(ordenes))}">0</strong>
+                        <span th:text="${tabActiva == 'lotes' ? 'lotes' : (tabActiva == 'calidad' ? 'por revisar' : 'órdenes')}">órdenes</span>
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarProduccion"
+                               placeholder="Buscar por código, cliente, modelo o lote..."
+                               oninput="filtrarProduccionActual()">
+                    </div>
+
+                    <button type="button" class="btn btn-primary btn-sm px-3 d-flex align-items-center gap-1"
+                            data-bs-toggle="modal" data-bs-target="#modalOrdenPedido">
+                        <i class="bi bi-clipboard2-check"></i> + Desde Pedido
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm px-3 d-flex align-items-center gap-1"
+                            data-bs-toggle="modal" data-bs-target="#modalOrdenStock">
+                        <i class="bi bi-plus-lg"></i> + Para Stock
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Órdenes activas</div>
+                                <div class="fs-4 fw-bold text-warning" th:text="${ordenesActivas}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-gear-wide-connected"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Lotes en taller</div>
+                                <div class="fs-4 fw-bold text-info" th:text="${lotesEnProceso}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-25 text-info"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-diagram-3-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Por revisar en Calidad</div>
+                                <div class="fs-4 fw-bold"
+                                     th:classappend="${lotesEnCalidad > 0 ? 'text-warning' : 'text-secondary'}"
+                                     th:text="${lotesEnCalidad}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-patch-check-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Calidad aprobada</div>
+                                <div class="fs-4 fw-bold text-success" th:text="${tasaAprobacion + '%'}">100%</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-25 text-success"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-award-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS DEL FLUJO PRODUCTIVO -->
+            <ul class="nav nav-pills mb-4 gap-2">
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${tabActiva == 'ordenes' ? 'active' : 'bg-dark text-secondary'}"
+                       th:href="@{/produccion(tab='ordenes')}">
+                        <i class="bi bi-1-circle me-1"></i> Órdenes y Lotes Parciales
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${tabActiva == 'lotes' ? 'active' : 'bg-dark text-secondary'}"
+                       th:href="@{/produccion(tab='lotes')}">
+                        <i class="bi bi-2-circle me-1"></i> Lotes en Taller
+                        <span th:if="${lotesEnProceso > 0}" class="badge bg-dark bg-opacity-50 ms-1" th:text="${lotesEnProceso}"></span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${tabActiva == 'calidad' ? 'active' : 'bg-dark text-secondary'}"
+                       th:href="@{/produccion(tab='calidad')}">
+                        <i class="bi bi-3-circle me-1"></i> Control de Calidad
+                        <span th:if="${lotesEnCalidad > 0}" class="badge bg-danger text-white ms-1" th:text="${lotesEnCalidad}"></span>
+                    </a>
+                </li>
+            </ul>
+
+            <!-- ========================================================= -->
+            <!-- PESTAÑA 1: ÓRDENES DE PRODUCCIÓN Y PRODUCCIÓN PARCIAL     -->
+            <!-- ========================================================= -->
+            <div th:if="${tabActiva == 'ordenes'}">
+                <div class="row g-4">
+                    <!-- PANEL DE FILTROS IZQUIERDO -->
+                    <div class="col-lg-3">
+                        <div class="sf-filter-panel">
+                            <div class="sf-filter-title">Estado de Orden</div>
+                            <div class="sf-status-grid">
+                                <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstadoOp(this)">
+                                    <span>Todas</span>
+                                    <span class="sf-chip-count" id="op-TODOS">0</span>
+                                </button>
+                                <button type="button" class="sf-status-chip" data-est="PENDIENTE" onclick="seleccionarEstadoOp(this)">
+                                    <span>Pendiente</span>
+                                    <span class="sf-chip-count" id="op-PENDIENTE">0</span>
+                                </button>
+                                <button type="button" class="sf-status-chip" data-est="EN_PRODUCCION" onclick="seleccionarEstadoOp(this)">
+                                    <span>En taller</span>
+                                    <span class="sf-chip-count" id="op-EN_PRODUCCION">0</span>
+                                </button>
+                                <button type="button" class="sf-status-chip" data-est="COMPLETADA" onclick="seleccionarEstadoOp(this)">
+                                    <span>Completada</span>
+                                    <span class="sf-chip-count" id="op-COMPLETADA">0</span>
+                                </button>
+                            </div>
+
+                            <div class="mb-3">
+                                <div class="sf-filter-title">Origen de la Orden</div>
+                                <select id="filtroOrigenOp" class="form-select form-select-sm" onchange="filtrarOrdenes()">
+                                    <option value="">Todos los orígenes</option>
+                                    <option value="PEDIDO">Desde Pedido de Cliente</option>
+                                    <option value="STOCK">Reposición para Stock</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <div class="sf-filter-title">Ordenar por</div>
+                                <select id="ordenOps" class="form-select form-select-sm" onchange="filtrarOrdenes()">
+                                    <option value="recientes">Más recientes primero</option>
+                                    <option value="antiguas">Más antiguas primero</option>
+                                </select>
+                            </div>
+
+                            <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosOp()">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- TARJETAS DE ÓRDENES -->
+                    <div class="col-lg-9">
+                        <div th:if="${#lists.isEmpty(ordenes)}" class="card">
+                            <div class="card-body text-center py-5">
+                                <i class="bi bi-gear-wide-connected fs-1 text-secondary d-block mb-2"></i>
+                                <div class="fw-semibold mb-1">Aún no hay órdenes de producción</div>
+                                <div class="small text-secondary mb-3">Crea una orden desde un pedido de cliente o directamente para reponer tu stock.</div>
+                                <button type="button" class="btn btn-primary btn-sm me-2" data-bs-toggle="modal" data-bs-target="#modalOrdenPedido">
+                                    + Desde Pedido
+                                </button>
+                                <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalOrdenStock">
+                                    + Para Stock
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="sinResultadosOp" class="card d-none">
+                            <div class="card-body text-center text-secondary py-4">
+                                No se encontraron órdenes con esos filtros.
+                            </div>
+                        </div>
+
+                        <div id="listaOrdenesProd" class="sf-stagger">
+                            <div th:each="op, stat : ${ordenes}"
+                                 th:with="grupoEst=${op.estado == 'COMPLETADA' ? 'COMPLETADA' : (op.estado == 'PENDIENTE' ? 'PENDIENTE' : 'EN_PRODUCCION')}"
+                                 class="sf-order-card item-op"
+                                 th:attr="data-est=${grupoEst},
+                                          data-origen=${op.pedido != null ? 'PEDIDO' : 'STOCK'},
+                                          data-idx=${stat.index}">
+
+                                <!-- CABECERA DE LA ORDEN -->
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-3 mb-3 border-bottom border-secondary border-opacity-25">
+                                    <div class="d-flex align-items-center flex-wrap gap-2">
+                                        <span class="fw-bold fs-6 text-warning" th:text="${op.codigo}"></span>
+                                        <span class="badge"
+                                              th:classappend="${op.estado == 'COMPLETADA' ? 'bg-success bg-opacity-25 text-success' :
+                                                              (op.estado == 'EN_PRODUCCION' ? 'bg-info bg-opacity-25 text-info' : 'bg-warning bg-opacity-25 text-warning')}"
+                                              th:text="${op.estadoLegible}"></span>
+
+                                        <span th:if="${op.pedido != null}" class="small text-light">
+                                            <i class="bi bi-person-fill text-warning me-1"></i>
+                                            <strong th:text="${op.pedido.cliente.nombreRazonSocial}"></strong>
+                                            <span class="text-secondary" th:text="${'(' + op.pedido.codigo + ')'}"></span>
+                                        </span>
+                                        <span th:if="${op.pedido == null}" class="badge bg-secondary bg-opacity-25 text-light">
+                                            Stock propio
+                                        </span>
+                                    </div>
+
+                                    <div class="small text-secondary">
+                                        <i class="bi bi-calendar3 me-1"></i>
+                                        <span th:text="${#temporals.format(op.fechaCreacion, 'dd/MM/yyyy HH:mm')}"></span>
+                                    </div>
+                                </div>
+
+                                <!-- LÍNEAS / VARIANTES DE LA ORDEN -->
+                                <div th:each="det : ${op.detalles}"
+                                     th:with="maxHoy=${maxProducible[det.idDetalleOp] != null ? maxProducible[det.idDetalleOp] : 0},
+                                              limitante=${materialLimitante[det.idDetalleOp]}"
+                                     class="p-3 rounded-3 mb-2"
+                                     style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.07);">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- Foto + Datos de la zapatilla -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 240px;">
+                                            <div class="sf-order-thumb-box"
+                                                 style="width: 54px; height: 54px;"
+                                                 th:classappend="${det.variante.imagenEfectiva == null ? 'sf-order-thumb-empty' : ''}">
+                                                <img th:if="${det.variante.imagenEfectiva != null}"
+                                                     th:src="${det.variante.imagenEfectiva}"
+                                                     th:alt="${det.variante.modelo.nombre + ' T' + det.variante.talla.nombre}"
+                                                     class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                                <i th:if="${det.variante.imagenEfectiva == null}" class="bi bi-box-seam-fill"></i>
+                                            </div>
+
+                                            <div>
+                                                <div class="fw-bold text-white d-flex align-items-center flex-wrap gap-2">
+                                                    <span th:text="${det.variante.modelo.nombre + ' — Talla ' + det.variante.talla.nombre}"></span>
+                                                    <span class="small text-warning fw-semibold" th:text="${det.variante.codigoSku}"></span>
+                                                </div>
+                                                <div class="small text-secondary d-flex align-items-center flex-wrap gap-2 mt-1">
+                                                    <span class="d-inline-flex align-items-center gap-1">
+                                                        <span class="sf-swatch" style="width: 12px; height: 12px;" th:styleappend="${det.variante.color.estiloSwatch}"></span>
+                                                        <span th:text="${det.variante.color.nombre}"></span>
+                                                    </span>
+                                                    <span>•</span>
+                                                    <span th:text="${'Receta v' + det.ficha.version}"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Contadores de avance -->
+                                        <div class="d-flex align-items-center gap-4 text-center">
+                                            <div>
+                                                <div class="sf-metric-label">Pedido</div>
+                                                <div class="sf-metric-value fs-6" th:text="${det.cantidadSolicitada}">0</div>
+                                            </div>
+                                            <div>
+                                                <div class="sf-metric-label">En taller</div>
+                                                <div class="sf-metric-value fs-6 text-info" th:text="${det.paresEnProceso}">0</div>
+                                            </div>
+                                            <div>
+                                                <div class="sf-metric-label">Aprobados</div>
+                                                <div class="sf-metric-value fs-6 text-success" th:text="${det.cantidadProducida}">0</div>
+                                            </div>
+                                            <div>
+                                                <div class="sf-metric-label">Sin lote</div>
+                                                <div class="sf-metric-value fs-6"
+                                                     th:classappend="${det.paresSinLote > 0 ? 'text-warning' : 'text-secondary'}"
+                                                     th:text="${det.paresSinLote}">0</div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Estado de disponibilidad y acciones para lanzar lote -->
+                                    <div th:if="${det.paresSinLote > 0}"
+                                         class="mt-3 pt-2 border-top border-secondary border-opacity-25 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                        <div class="small">
+                                            <span th:if="${maxHoy > 0}">
+                                                <i class="bi bi-check-circle-fill text-success me-1"></i>
+                                                Stock listo para fabricar hasta <strong class="text-warning" th:text="${maxHoy + ' pares'}"></strong>
+                                                <span class="text-secondary" th:text="${'(de ' + det.paresSinLote + ' sin lote)'}"></span>
+                                            </span>
+                                            <span th:if="${maxHoy == 0}" class="text-danger">
+                                                <i class="bi bi-exclamation-octagon-fill me-1"></i>
+                                                Sin stock suficiente para iniciar lote.
+                                            </span>
+                                            <span th:if="${limitante != null}" class="text-secondary ms-1">
+                                                • Limita: <strong class="text-warning" th:text="${limitante}"></strong>
+                                            </span>
+                                        </div>
+
+                                        <div class="d-flex align-items-center flex-wrap gap-2">
+                                            <button th:if="${!#lists.isEmpty(det.requerimientos)}"
+                                                    type="button" class="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                    data-bs-toggle="collapse"
+                                                    th:attr="data-bs-target=${'#reqDet-' + det.idDetalleOp}">
+                                                <i class="bi bi-layers me-1"></i> Ver materiales
+                                            </button>
+
+                                            <form th:action="@{/produccion/detalles/{id}/recalcular(id=${det.idDetalleOp})}" method="post" class="d-inline">
+                                                <button type="submit" class="btn btn-outline-info btn-sm py-0 px-2" title="Volver a verificar stock del almacén">
+                                                    <i class="bi bi-arrow-clockwise"></i>
+                                                </button>
+                                            </form>
+
+                                            <button th:if="${maxHoy > 0}"
+                                                    type="button" class="btn btn-success btn-sm py-0 px-3"
+                                                    th:attr="data-id=${det.idDetalleOp},
+                                                             data-max=${maxHoy},
+                                                             data-pend=${det.paresSinLote},
+                                                             data-label=${det.variante.modelo.nombre + ' T' + det.variante.talla.nombre + ' ' + det.variante.color.nombre}"
+                                                    onclick="abrirModalLanzarLote(this)">
+                                                <i class="bi bi-play-fill me-1"></i> Lanzar Lote
+                                            </button>
+
+                                            <a th:if="${maxHoy == 0}" th:href="@{/compras}" class="btn btn-primary btn-sm py-0 px-3">
+                                                <i class="bi bi-cart-plus me-1"></i> Comprar
+                                            </a>
+                                        </div>
+                                    </div>
+
+                                    <!-- Tabla desplegable de materiales requeridos -->
+                                    <div th:if="${det.paresSinLote > 0 and !#lists.isEmpty(det.requerimientos)}"
+                                         class="collapse mt-3" th:id="${'reqDet-' + det.idDetalleOp}">
+                                        <div class="table-responsive">
+                                            <table class="table table-sm mb-0 align-middle">
+                                                <thead>
+                                                <tr>
+                                                    <th>Material requerido</th>
+                                                    <th class="text-end">Necesitas</th>
+                                                    <th class="text-end">Disponible</th>
+                                                    <th class="text-end">Faltante</th>
+                                                </tr>
+                                                </thead>
+                                                <tbody>
+                                                <tr th:each="req : ${det.requerimientos}">
+                                                    <td class="small fw-semibold" th:text="${req.material.nombre + ' (' + req.material.unidad.abreviatura + ')'}"></td>
+                                                    <td class="text-end small" th:text="${#numbers.formatDecimal(req.cantidadRequerida, 1, 2)}"></td>
+                                                    <td class="text-end small" th:text="${#numbers.formatDecimal(req.cantidadDisponible, 1, 2)}"></td>
+                                                    <td class="text-end small fw-bold"
+                                                        th:classappend="${req.suficiente ? 'text-success' : 'text-danger'}"
+                                                        th:text="${req.suficiente ? 'Alcanza' : #numbers.formatDecimal(req.cantidadFaltante, 1, 2) + ' ' + req.material.unidad.abreviatura}"></td>
+                                                </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+
+                                    <!-- Mensaje si la línea ya terminó -->
+                                    <div th:if="${det.paresSinLote == 0 and det.cantidadPendiente == 0}"
+                                         class="mt-2 pt-2 border-top border-secondary border-opacity-25 text-success small fw-semibold">
+                                        <i class="bi bi-check-circle-fill me-1"></i> Producción completada al 100% e ingresada al stock.
+                                    </div>
+                                    <div th:if="${det.paresSinLote == 0 and det.cantidadPendiente > 0}"
+                                         class="mt-2 pt-2 border-top border-secondary border-opacity-25 d-flex justify-content-between align-items-center small text-info">
+                                        <span><i class="bi bi-diagram-3 me-1"></i> Todos los pares ya tienen lote en el taller.</span>
+                                        <a th:href="@{/produccion(tab='lotes')}" class="text-warning text-decoration-none fw-semibold">Seguir en Lotes →</a>
+                                    </div>
+                                </div>
+
+                                <div th:if="${op.observacion != null and !#strings.isEmpty(op.observacion)}"
+                                     class="small text-warning mt-2">
+                                    <i class="bi bi-chat-left-text me-1"></i><span th:text="${op.observacion}"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- PESTAÑA 2: LOTES Y AVANCE DE ETAPAS EN EL TALLER          -->
+            <!-- ========================================================= -->
+            <div th:if="${tabActiva == 'lotes'}">
+                <div class="row g-4">
+                    <!-- PANEL DE FILTROS IZQUIERDO -->
+                    <div class="col-lg-3">
+                        <div class="sf-filter-panel">
+                            <div class="sf-filter-title">Estado del Lote</div>
+                            <div class="sf-status-grid">
+                                <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstadoLote(this)">
+                                    <span>Todos</span>
+                                    <span class="sf-chip-count" id="lt-TODOS">0</span>
+                                </button>
+                                <button type="button" class="sf-status-chip" data-est="EN_PRODUCCION" onclick="seleccionarEstadoLote(this)">
+                                    <span>En taller</span>
+                                    <span class="sf-chip-count" id="lt-EN_PRODUCCION">0</span>
+                                </button>
+                                <button type="button" class="sf-status-chip" data-est="CONTROL_CALIDAD" onclick="seleccionarEstadoLote(this)">
+                                    <span>En Calidad</span>
+                                    <span class="sf-chip-count" id="lt-CONTROL_CALIDAD">0</span>
+                                </button>
+                                <button type="button" class="sf-status-chip" data-est="TERMINADO" onclick="seleccionarEstadoLote(this)">
+                                    <span>Terminado</span>
+                                    <span class="sf-chip-count" id="lt-TERMINADO">0</span>
+                                </button>
+                            </div>
+
+                            <div class="mb-3">
+                                <div class="sf-filter-title">Ordenar por</div>
+                                <select id="ordenLotes" class="form-select form-select-sm" onchange="filtrarLotes()">
+                                    <option value="recientes">Más recientes primero</option>
+                                    <option value="avance_desc">Mayor avance (%)</option>
+                                    <option value="avance_asc">Menor avance (%)</option>
+                                    <option value="pares_desc">Más pares primero</option>
+                                </select>
+                            </div>
+
+                            <div class="p-3 rounded-3 mb-3 small text-secondary"
+                                 style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.06);">
+                                <div class="fw-semibold text-warning mb-1">Ruta del taller:</div>
+                                Corte → Costura → Armado → Pegado → Acabado → Calidad → Stock
+                            </div>
+
+                            <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosLotes()">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- TARJETAS HORIZONTALES DE LOTES -->
+                    <div class="col-lg-9">
+                        <div th:if="${#lists.isEmpty(lotes)}" class="card">
+                            <div class="card-body text-center py-5">
+                                <i class="bi bi-diagram-3 fs-1 text-secondary d-block mb-2"></i>
+                                <div class="fw-semibold mb-1">Aún no hay lotes en fabricación</div>
+                                <div class="small text-secondary mb-3">Ve a la pestaña 1 (Órdenes) y haz clic en "Lanzar Lote" para enviar pares al taller.</div>
+                                <a th:href="@{/produccion(tab='ordenes')}" class="btn btn-primary btn-sm">Ir a Órdenes</a>
+                            </div>
+                        </div>
+
+                        <div id="sinResultadosLotes" class="card d-none">
+                            <div class="card-body text-center text-secondary py-4">
+                                No se encontraron lotes con esos filtros.
+                            </div>
+                        </div>
+
+                        <div id="listaTarjetasLotes" class="sf-stagger">
+                            <div th:each="lot, stat : ${lotes}"
+                                 class="sf-order-card item-lote"
+                                 th:attr="data-est=${lot.estado},
+                                          data-avance=${lot.porcentajeAvance},
+                                          data-pares=${lot.cantidadProgramada},
+                                          data-idx=${stat.index}">
+
+                                <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                    <!-- IZQUIERDA: FOTO + INFO + BARRA DE ETAPA -->
+                                    <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                        <div class="sf-order-thumb-box"
+                                             th:classappend="${lot.detalleOp.variante.imagenEfectiva == null ? 'sf-order-thumb-empty' : ''}">
+                                            <img th:if="${lot.detalleOp.variante.imagenEfectiva != null}"
+                                                 th:src="${lot.detalleOp.variante.imagenEfectiva}"
+                                                 th:alt="${lot.detalleOp.variante.modelo.nombre + ' T' + lot.detalleOp.variante.talla.nombre}"
+                                                 class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                            <i th:if="${lot.detalleOp.variante.imagenEfectiva == null}" class="bi bi-diagram-3-fill"></i>
+                                        </div>
+
+                                        <div class="flex-grow-1" style="max-width: 400px;">
+                                            <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                <span class="fw-bold text-warning" th:text="${lot.codigo}"></span>
+                                                <span class="fw-bold fs-6 text-white"
+                                                      th:text="${lot.detalleOp.variante.modelo.nombre + ' — T' + lot.detalleOp.variante.talla.nombre}"></span>
+                                            </div>
+
+                                            <div class="d-flex align-items-center flex-wrap gap-2 small mb-2">
+                                                <span class="badge bg-secondary bg-opacity-25 text-light d-inline-flex align-items-center gap-1">
+                                                    <span class="sf-swatch" style="width: 11px; height: 11px;" th:styleappend="${lot.detalleOp.variante.color.estiloSwatch}"></span>
+                                                    <span th:text="${lot.detalleOp.variante.color.nombre}"></span>
+                                                </span>
+
+                                                <span class="text-secondary" th:text="${'Orden: ' + lot.detalleOp.ordenProduccion.codigo}"></span>
+
+                                                <span class="badge"
+                                                      th:classappend="${lot.estado == 'TERMINADO' ? 'bg-success bg-opacity-25 text-success' :
+                                                                      (lot.estado == 'CONTROL_CALIDAD' ? 'bg-warning bg-opacity-25 text-warning' : 'bg-info bg-opacity-25 text-info')}"
+                                                      th:text="${lot.nombreEtapaActual}"></span>
+                                            </div>
+
+                                            <!-- Barra de progreso -->
+                                            <div class="d-flex align-items-center gap-2">
+                                                <div class="progress flex-grow-1" style="height: 6px; background: rgba(255,255,255,0.08);">
+                                                    <div class="progress-bar"
+                                                         th:classappend="${lot.estado == 'TERMINADO' ? 'bg-success' : (lot.estado == 'CONTROL_CALIDAD' ? 'bg-warning' : 'bg-info')}"
+                                                         th:style="${'width: ' + lot.porcentajeAvance + '%'}"></div>
+                                                </div>
+                                                <span class="small text-secondary" style="font-size: 0.72rem;" th:text="${lot.porcentajeAvance + '%'}"></span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- DERECHA: PARES Y ACCIONES -->
+                                    <div class="d-flex align-items-center flex-wrap gap-4">
+                                        <div class="text-center">
+                                            <div class="sf-metric-label">Programados</div>
+                                            <div class="sf-metric-value" th:text="${lot.cantidadProgramada + ' pares'}">0</div>
+                                        </div>
+
+                                        <div class="text-center" th:if="${lot.estado == 'TERMINADO'}">
+                                            <div class="sf-metric-label">Aprobados</div>
+                                            <div class="sf-metric-value text-success" th:text="${lot.cantidadTerminada + ' pares'}">0</div>
+                                        </div>
+
+                                        <div class="d-flex align-items-center gap-2">
+                                            <button th:if="${lot.puedeAvanzarEtapa}"
+                                                    type="button" class="btn btn-primary btn-sm px-3"
+                                                    th:attr="data-id=${lot.idLote},
+                                                             data-codigo=${lot.codigo},
+                                                             data-etapa=${lot.nombreEtapaActual},
+                                                             data-zap=${lot.detalleOp.variante.modelo.nombre + ' T' + lot.detalleOp.variante.talla.nombre + ' ' + lot.detalleOp.variante.color.nombre}"
+                                                    onclick="abrirModalAvanzar(this)">
+                                                Avanzar <i class="bi bi-arrow-right ms-1"></i>
+                                            </button>
+
+                                            <a th:if="${lot.listoParaCalidad}"
+                                               th:href="@{/produccion(tab='calidad')}"
+                                               class="btn btn-success btn-sm px-3">
+                                                <i class="bi bi-patch-check me-1"></i> Ir a Calidad
+                                            </a>
+
+                                            <span th:if="${lot.estado == 'TERMINADO'}" class="badge bg-success bg-opacity-25 text-success px-3 py-2">
+                                                <i class="bi bi-check2-all me-1"></i> En Stock
+                                            </span>
+
+                                            <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                    data-bs-toggle="collapse"
+                                                    th:attr="data-bs-target=${'#histLote-' + lot.idLote}"
+                                                    title="Ver historial de etapas">
+                                                <i class="bi bi-three-dots"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- HISTORIAL DESPLEGABLE DE ETAPAS -->
+                                <div class="collapse sf-order-details-collapse" th:id="${'histLote-' + lot.idLote}">
+                                    <div class="small fw-semibold text-secondary mb-2">Recorrido de etapas de este lote:</div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <div th:each="etp : ${lot.etapas}"
+                                             class="px-3 py-2 rounded-3 small d-flex align-items-center gap-2"
+                                             style="background: rgba(13,15,18,0.65); border: 1px solid rgba(255,255,255,0.08);">
+                                            <i class="bi"
+                                               th:classappend="${etp.estado == 'TERMINADO' ? 'bi-check-circle-fill text-success' : 'bi-arrow-right-circle-fill text-warning'}"></i>
+                                            <div>
+                                                <div class="fw-semibold text-light" th:text="${#strings.replace(etp.etapa.nombre, '_', ' ')}"></div>
+                                                <div class="text-secondary" style="font-size: 0.72rem;"
+                                                     th:text="${#temporals.format(etp.fechaInicio, 'dd/MM HH:mm')}"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- PESTAÑA 3: CONTROL DE CALIDAD E INGRESO A STOCK           -->
+            <!-- ========================================================= -->
+            <div th:if="${tabActiva == 'calidad'}">
+                <!-- Lotes esperando inspección -->
+                <div class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h6 class="fw-bold mb-0">
+                            <i class="bi bi-patch-check-fill text-warning me-2"></i>Lotes Esperando Inspección de Calidad
+                        </h6>
+                        <span class="small text-secondary">Solo los pares aprobados ingresan automáticamente al stock de venta.</span>
+                    </div>
+
+                    <div th:if="${#lists.isEmpty(lotesCalidad)}" class="card">
+                        <div class="card-body text-center py-4">
+                            <i class="bi bi-check-circle-fill fs-2 text-success d-block mb-2"></i>
+                            <div class="fw-semibold mb-1">No hay lotes pendientes de inspección</div>
+                            <div class="small text-secondary mb-3">Cuando un lote termine la etapa de Acabado aparecerá aquí listo para aprobar.</div>
+                            <a th:href="@{/produccion(tab='lotes')}" class="btn btn-outline-info btn-sm">Ver Lotes en Taller</a>
+                        </div>
+                    </div>
+
+                    <div id="listaLotesCalidad" class="sf-stagger">
+                        <div th:each="lc : ${lotesCalidad}" class="sf-order-card item-calidad" style="border-color: rgba(245,158,11,0.35);">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="d-flex align-items-center gap-3">
+                                    <div class="sf-order-thumb-box"
+                                         th:classappend="${lc.detalleOp.variante.imagenEfectiva == null ? 'sf-order-thumb-empty' : ''}">
+                                        <img th:if="${lc.detalleOp.variante.imagenEfectiva != null}"
+                                             th:src="${lc.detalleOp.variante.imagenEfectiva}"
+                                             th:alt="${lc.detalleOp.variante.modelo.nombre}"
+                                             class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                        <i th:if="${lc.detalleOp.variante.imagenEfectiva == null}" class="bi bi-patch-check-fill"></i>
+                                    </div>
+                                    <div>
+                                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                            <span class="fw-bold text-warning" th:text="${lc.codigo}"></span>
+                                            <span class="fw-bold fs-6 text-white"
+                                                  th:text="${lc.detalleOp.variante.modelo.nombre + ' — T' + lc.detalleOp.variante.talla.nombre}"></span>
+                                        </div>
+                                        <div class="small text-secondary d-flex align-items-center gap-2 flex-wrap">
+                                            <span class="badge bg-secondary bg-opacity-25 text-light d-inline-flex align-items-center gap-1">
+                                                <span class="sf-swatch" style="width: 11px; height: 11px;" th:styleappend="${lc.detalleOp.variante.color.estiloSwatch}"></span>
+                                                <span th:text="${lc.detalleOp.variante.color.nombre}"></span>
+                                            </span>
+                                            <span th:text="${'Orden: ' + lc.detalleOp.ordenProduccion.codigo}"></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center gap-4">
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Por revisar</div>
+                                        <div class="sf-metric-value text-warning" th:text="${lc.cantidadProgramada + ' pares'}"></div>
+                                    </div>
+
+                                    <button type="button" class="btn btn-success btn-sm px-3"
+                                            th:attr="data-id=${lc.idLote},
+                                                     data-codigo=${lc.codigo},
+                                                     data-total=${lc.cantidadProgramada},
+                                                     data-zap=${lc.detalleOp.variante.modelo.nombre + ' T' + lc.detalleOp.variante.talla.nombre + ' ' + lc.detalleOp.variante.color.nombre}"
+                                            onclick="abrirModalCalidad(this)">
+                                        <i class="bi bi-clipboard2-check me-1"></i> Inspeccionar Lote
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Historial de Inspecciones -->
+                <div class="card">
+                    <div class="card-header fw-semibold">Historial de Inspecciones de Calidad</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover mb-0 align-middle">
+                            <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Lote</th>
+                                <th>Zapatilla</th>
+                                <th class="text-center">Revisados</th>
+                                <th class="text-center">Aprob.</th>
+                                <th class="text-center">Rep.</th>
+                                <th class="text-center">Def.</th>
+                                <th class="text-center">% Defectos</th>
+                                <th>Detalle</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:if="${#lists.isEmpty(controles)}">
+                                <td colspan="9" class="text-center text-secondary py-4">Sin inspecciones registradas todavía.</td>
+                            </tr>
+                            <tr th:each="ctrl : ${controles}">
+                                <td class="small text-secondary" th:text="${#temporals.format(ctrl.fecha, 'dd/MM/yyyy HH:mm')}"></td>
+                                <td class="fw-bold text-warning" th:text="${ctrl.lote.codigo}"></td>
+                                <td class="small fw-semibold" th:text="${ctrl.lote.detalleOp.variante.modelo.nombre + ' T' + ctrl.lote.detalleOp.variante.talla.nombre}"></td>
+                                <td class="text-center fw-semibold" th:text="${ctrl.cantidadRevisada}"></td>
+                                <td class="text-center fw-bold text-success" th:text="${ctrl.cantidadAprobada}"></td>
+                                <td class="text-center text-warning" th:text="${ctrl.cantidadReparable}"></td>
+                                <td class="text-center text-danger" th:text="${ctrl.cantidadDefectuosa}"></td>
+                                <td class="text-center">
+                                    <span class="badge"
+                                          th:classappend="${ctrl.porcentajeDefectos > 5 ? 'bg-danger bg-opacity-25 text-danger' : 'bg-success bg-opacity-25 text-success'}"
+                                          th:text="${ctrl.porcentajeDefectos + '%'}"></span>
+                                </td>
+                                <td class="small">
+                                    <div th:each="dd : ${ctrl.defectos}" class="text-warning"
+                                         th:text="${dd.tipoDefecto.nombre + ' (' + dd.cantidad + ')'}"></div>
+                                    <div class="text-secondary" th:text="${ctrl.observacion}"></div>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL 1: CREAR ORDEN DESDE PEDIDO -->
+<div class="modal fade" id="modalOrdenPedido" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-clipboard2-check text-warning me-2"></i>Crear Orden desde Pedido
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/produccion/ordenes/desde-pedido}" method="post">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small">Pedido pendiente o confirmado</label>
+                        <select name="idPedido" class="form-select form-select-sm" required>
+                            <option value="">-- Selecciona un pedido --</option>
+                            <option th:each="ped : ${pedidosFabricables}" th:value="${ped.idPedido}"
+                                    th:text="${ped.codigo + ' | ' + ped.cliente.nombreRazonSocial + ' (' + ped.totalPares + ' pares - ' + ped.estado + ')'}"></option>
+                        </select>
+                        <div class="form-text">Cada modelo del pedido debe tener una receta activa en Costeo por Par.</div>
+                    </div>
+                    <div>
+                        <label class="form-label small">Observación (opcional)</label>
+                        <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Ej. Prioridad entrega viernes">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Generar Orden</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: CREAR ORDEN MANUAL PARA STOCK -->
+<div class="modal fade" id="modalOrdenStock" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-box-seam text-success me-2"></i>Crear Orden para Stock Propio
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/produccion/ordenes/manual}" method="post">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small">Zapatilla (Variante)</label>
+                        <select name="idVariante" class="form-select form-select-sm" required>
+                            <option value="">-- Selecciona zapatilla --</option>
+                            <option th:each="inv : ${inventarios}" th:value="${inv.variante.idVariante}"
+                                    th:text="${inv.variante.codigoSku + ' | ' + inv.variante.modelo.nombre + ' T' + inv.variante.talla.nombre + ' ' + inv.variante.color.nombre + ' (Stock: ' + inv.stockActual + ')'}"></option>
+                        </select>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-4">
+                            <label class="form-label small">Pares a fabricar</label>
+                            <input type="number" min="1" name="cantidad" value="24" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="col-8">
+                            <label class="form-label small">Observación (opcional)</label>
+                            <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Ej. Reposición de tallas rápidas">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Crear Orden</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 3: LANZAR LOTE (TOTAL O PARCIAL) -->
+<div class="modal fade" id="modalLanzarLote" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold text-success">
+                    <i class="bi bi-play-circle-fill me-2"></i>Lanzar Lote al Taller
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/produccion/lotes/crear}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idDetalleOp" id="llIdDetalle">
+
+                    <div class="p-3 rounded mb-3"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+                        <div class="fw-bold text-white" id="llLabelZap">Zapatilla</div>
+                        <div class="small text-secondary mt-1">
+                            Con el almacén actual puedes lanzar hasta <strong class="text-warning" id="llMaxTexto">0 pares</strong>
+                            (de <span id="llPendTexto">0</span> pendientes sin lote).
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-5">
+                            <label class="form-label small">Pares para este lote</label>
+                            <input type="number" min="1" name="cantidadLote" id="llCantidad" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label small">Nota del lote (opcional)</label>
+                            <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Ej. Lote parcial 1">
+                        </div>
+                    </div>
+                    <div class="small text-secondary">
+                        <i class="bi bi-info-circle me-1 text-info"></i>
+                        Al lanzar el lote, los materiales necesarios se descuentan automáticamente del almacén y el lote inicia en etapa <strong>Corte</strong>.
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Confirmar y Enviar a Corte</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 4: AVANZAR ETAPA DE LOTE -->
+<div class="modal fade" id="modalAvanzarEtapa" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(245,158,11,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-arrow-right-circle-fill text-warning me-2"></i>Avanzar Etapa del Lote
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="formAvanzarLote" th:action="@{/produccion}" method="post">
+                <div class="modal-body">
+                    <div class="p-3 rounded mb-3"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+                        <div class="fw-bold text-warning small" id="avCodigo">LOT-0001</div>
+                        <div class="fw-semibold text-white" id="avZap">Zapatilla</div>
+                        <div class="small text-secondary mt-1">
+                            Etapa actual: <strong class="text-info" id="avEtapa">CORTE</strong>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label small">Nota de avance (opcional)</label>
+                        <input type="text" name="observacion" id="avObs" class="form-control form-control-sm"
+                               placeholder="Ej. Terminado sin observaciones, pasa al siguiente puesto">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Confirmar Avance →</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 5: CONTROL DE CALIDAD -->
+<div class="modal fade" id="modalCalidad" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold text-success">
+                    <i class="bi bi-patch-check-fill me-2"></i>Inspección de Calidad
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/produccion/calidad/registrar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idLote" id="calIdLote">
+
+                    <div class="p-3 rounded mb-3 d-flex justify-content-between align-items-center"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+                        <div>
+                            <div class="fw-bold text-warning small" id="calCodigo">LOT-0001</div>
+                            <div class="fw-semibold text-white" id="calZap">Zapatilla</div>
+                        </div>
+                        <div class="text-end">
+                            <div class="small text-secondary">Total lote</div>
+                            <div class="fw-bold text-warning fs-5" id="calTotalLabel">0 pares</div>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-2">
+                        <div class="col-4">
+                            <label class="form-label small text-success">Aprobados</label>
+                            <input type="number" min="0" name="cantidadAprobada" id="calAprob"
+                                   class="form-control form-control-sm" required oninput="validarSumaCalidad()">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small text-warning">Reparables</label>
+                            <input type="number" min="0" name="cantidadReparable" id="calRep" value="0"
+                                   class="form-control form-control-sm" required oninput="validarSumaCalidad()">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small text-danger">Defectuosos</label>
+                            <input type="number" min="0" name="cantidadDefectuosa" id="calDef" value="0"
+                                   class="form-control form-control-sm" required oninput="validarSumaCalidad()">
+                        </div>
+                    </div>
+
+                    <div id="calSumaMsg" class="small fw-semibold mb-3 text-success">
+                        Suma correcta: 0 / 0 pares.
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Tipo de defecto (si hubo reparables o defectuosos)</label>
+                        <select name="idTipoDefecto" class="form-select form-select-sm">
+                            <option value="">Ninguno</option>
+                            <option th:each="td : ${tiposDefecto}" th:value="${td.idTipoDefecto}" th:text="${td.nombre}"></option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label small">Observación (opcional)</label>
+                        <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Ej. Costura y pegado conformes">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" id="btnGuardarCalidad" class="btn btn-success btn-sm px-4">
+                        <i class="bi bi-check2-all me-1"></i> Aprobar e Ingresar Stock
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    const tabActualProd = /*[[${tabActiva}]]*/ 'ordenes';
+    let estOpFiltro = 'TODOS';
+    let estLoteFiltro = 'TODOS';
+    let totalCalidadModal = 0;
+
+    // --- FILTROS PESTAÑA 1: ÓRDENES ---
+    function contarOrdenes() {
+        const items = document.querySelectorAll('.item-op');
+        const c = { TODOS: items.length, PENDIENTE: 0, EN_PRODUCCION: 0, COMPLETADA: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('op-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstadoOp(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estOpFiltro = btn.getAttribute('data-est');
+        filtrarOrdenes();
+    }
+
+    function filtrarOrdenes() {
+        const cont = document.getElementById('listaOrdenesProd');
+        if (!cont) return;
+        const txt = (document.getElementById('buscarProduccion').value || '').trim().toLowerCase();
+        const origen = document.getElementById('filtroOrigenOp').value;
+        const orden = document.getElementById('ordenOps').value;
+        const items = Array.from(cont.querySelectorAll('.item-op'));
+
+        items.sort((a, b) => {
+            const iA = parseInt(a.getAttribute('data-idx') || '0', 10);
+            const iB = parseInt(b.getAttribute('data-idx') || '0', 10);
+            return orden === 'antiguas' ? iB - iA : iA - iB;
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const okEst = (estOpFiltro === 'TODOS' || el.getAttribute('data-est') === estOpFiltro);
+            const okOrg = (!origen || el.getAttribute('data-origen') === origen);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const show = okEst && okOrg && okTxt;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+        document.getElementById('cntProdVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosOp');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosOp() {
+        document.getElementById('buscarProduccion').value = '';
+        document.getElementById('filtroOrigenOp').value = '';
+        document.getElementById('ordenOps').value = 'recientes';
+        const btn = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btn) seleccionarEstadoOp(btn);
+    }
+
+    // --- FILTROS PESTAÑA 2: LOTES ---
+    function contarLotes() {
+        const items = document.querySelectorAll('.item-lote');
+        const c = { TODOS: items.length, EN_PRODUCCION: 0, CONTROL_CALIDAD: 0, TERMINADO: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('lt-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstadoLote(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estLoteFiltro = btn.getAttribute('data-est');
+        filtrarLotes();
+    }
+
+    function filtrarLotes() {
+        const cont = document.getElementById('listaTarjetasLotes');
+        if (!cont) return;
+        const txt = (document.getElementById('buscarProduccion').value || '').trim().toLowerCase();
+        const orden = document.getElementById('ordenLotes').value;
+        const items = Array.from(cont.querySelectorAll('.item-lote'));
+
+        items.sort((a, b) => {
+            const iA = parseInt(a.getAttribute('data-idx') || '0', 10);
+            const iB = parseInt(b.getAttribute('data-idx') || '0', 10);
+            const avA = parseInt(a.getAttribute('data-avance') || '0', 10);
+            const avB = parseInt(b.getAttribute('data-avance') || '0', 10);
+            const pA = parseInt(a.getAttribute('data-pares') || '0', 10);
+            const pB = parseInt(b.getAttribute('data-pares') || '0', 10);
+            if (orden === 'avance_desc') return avB - avA;
+            if (orden === 'avance_asc') return avA - avB;
+            if (orden === 'pares_desc') return pB - pA;
+            return iA - iB;
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const okEst = (estLoteFiltro === 'TODOS' || el.getAttribute('data-est') === estLoteFiltro);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const show = okEst && okTxt;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+        document.getElementById('cntProdVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosLotes');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosLotes() {
+        document.getElementById('buscarProduccion').value = '';
+        document.getElementById('ordenLotes').value = 'recientes';
+        const btn = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btn) seleccionarEstadoLote(btn);
+    }
+
+    // --- BUSCADOR UNIFICADO ---
+    function filtrarProduccionActual() {
+        if (tabActualProd === 'ordenes') filtrarOrdenes();
+        else if (tabActualProd === 'lotes') filtrarLotes();
+        else {
+            const txt = (document.getElementById('buscarProduccion').value || '').trim().toLowerCase();
+            let visibles = 0;
+            document.querySelectorAll('.item-calidad').forEach(el => {
+                const show = (!txt || el.textContent.toLowerCase().includes(txt));
+                el.style.display = show ? '' : 'none';
+                if (show) visibles++;
+            });
+            document.getElementById('cntProdVisibles').textContent = visibles;
+        }
+    }
+
+    // --- MODALES DE ACCIÓN ---
+    function abrirModalLanzarLote(btn) {
+        const max = parseInt(btn.getAttribute('data-max') || '1', 10);
+        const pend = btn.getAttribute('data-pend') || '0';
+        document.getElementById('llIdDetalle').value = btn.getAttribute('data-id');
+        document.getElementById('llLabelZap').textContent = btn.getAttribute('data-label');
+        document.getElementById('llMaxTexto').textContent = max + ' pares';
+        document.getElementById('llPendTexto').textContent = pend;
+
+        const inp = document.getElementById('llCantidad');
+        inp.max = max;
+        inp.value = max;
+        new bootstrap.Modal(document.getElementById('modalLanzarLote')).show();
+    }
+
+    function abrirModalAvanzar(btn) {
+        const idLote = btn.getAttribute('data-id');
+        document.getElementById('formAvanzarLote').action = '/produccion/lotes/' + idLote + '/avanzar';
+        document.getElementById('avCodigo').textContent = btn.getAttribute('data-codigo');
+        document.getElementById('avZap').textContent = btn.getAttribute('data-zap');
+        document.getElementById('avEtapa').textContent = btn.getAttribute('data-etapa');
+        document.getElementById('avObs').value = '';
+        new bootstrap.Modal(document.getElementById('modalAvanzarEtapa')).show();
+    }
+
+    function abrirModalCalidad(btn) {
+        totalCalidadModal = parseInt(btn.getAttribute('data-total') || '0', 10);
+        document.getElementById('calIdLote').value = btn.getAttribute('data-id');
+        document.getElementById('calCodigo').textContent = btn.getAttribute('data-codigo');
+        document.getElementById('calZap').textContent = btn.getAttribute('data-zap');
+        document.getElementById('calTotalLabel').textContent = totalCalidadModal + ' pares';
+
+        const inpAp = document.getElementById('calAprob');
+        const inpRe = document.getElementById('calRep');
+        const inpDe = document.getElementById('calDef');
+        inpAp.max = totalCalidadModal;
+        inpRe.max = totalCalidadModal;
+        inpDe.max = totalCalidadModal;
+        inpAp.value = totalCalidadModal;
+        inpRe.value = 0;
+        inpDe.value = 0;
+
+        validarSumaCalidad();
+        new bootstrap.Modal(document.getElementById('modalCalidad')).show();
+    }
+
+    function validarSumaCalidad() {
+        const ap = parseInt(document.getElementById('calAprob').value || '0', 10);
+        const re = parseInt(document.getElementById('calRep').value || '0', 10);
+        const de = parseInt(document.getElementById('calDef').value || '0', 10);
+        const suma = ap + re + de;
+        const ok = (suma === totalCalidadModal);
+
+        const msg = document.getElementById('calSumaMsg');
+        msg.className = 'small fw-semibold mb-3 ' + (ok ? 'text-success' : 'text-danger');
+        msg.textContent = ok
+            ? `✓ Suma correcta: ${suma} / ${totalCalidadModal} pares (solo los ${ap} aprobados ingresarán al stock).`
+            : `La suma actual es ${suma}, debe ser exactamente ${totalCalidadModal} pares.`;
+
+        document.getElementById('btnGuardarCalidad').disabled = !ok;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarOrdenes();
+        contarLotes();
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

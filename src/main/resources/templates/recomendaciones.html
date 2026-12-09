@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Recomendaciones Inteligentes')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('recomendaciones')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Motor de Recomendaciones — VYRO')}"></header>
+
+        <main class="sf-content">
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <h4 class="mb-0 fw-bold">Recomendaciones</h4>
+                    <span class="sf-total-pill">
+                        <i class="bi bi-cpu-fill text-warning me-1"></i>
+                        Análisis local en tiempo real (sin API externa)
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center gap-2">
+                    <a th:href="@{/recomendaciones}" class="btn btn-outline-info btn-sm px-3">
+                        <i class="bi bi-arrow-clockwise me-1"></i> Recalcular ahora
+                    </a>
+                    <a th:href="@{/asistente}" class="btn btn-primary btn-sm px-3">
+                        <i class="bi bi-robot me-1"></i> Abrir Chat IA
+                    </a>
+                </div>
+            </div>
+
+            <!-- 4 KPIs DE ACCIÓN SUGERIDA -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Sugerido Fabricar</div>
+                                <div class="fs-4 fw-bold text-warning" th:text="${panel.totalParesFabricar + ' pares'}">0 pares</div>
+                                <div class="small text-secondary mt-1" th:text="${#lists.size(panel.produccion) + ' talla(s) a reponer'}"></div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-gear-wide-connected"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Compra de Insumos</div>
+                                <div class="fs-4 fw-bold text-info"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(panel.inversionComprasEstimada, 1, 2)}">S/ 0.00</div>
+                                <div class="small text-secondary mt-1" th:text="${#lists.size(panel.compras) + ' material(es) sugeridos'}"></div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-25 text-info"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-cart-plus-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Cobranzas Prioritarias</div>
+                                <div class="fs-4 fw-bold"
+                                     th:classappend="${panel.totalCarteraPorCobrar > 0 ? 'text-danger' : 'text-success'}"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(panel.totalCarteraPorCobrar, 1, 2)}">S/ 0.00</div>
+                                <div class="small text-secondary mt-1" th:text="${#lists.size(panel.cobranzas) + ' cliente(s) con saldo'}"></div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-danger bg-opacity-25 text-danger"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-wallet2"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="small text-secondary mb-1">Oportunidades Recompra</div>
+                                <div class="fs-4 fw-bold text-success" th:text="${#lists.size(panel.recompras)}">0</div>
+                                <div class="small text-secondary mt-1">Clientes listos para contactar</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-25 text-success"
+                                 style="width: 42px; height: 42px; font-size: 1.2rem;">
+                                <i class="bi bi-arrow-repeat"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS DE RECOMENDACIONES -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneRecProd" type="button">
+                        <i class="bi bi-gear-wide-connected me-1"></i> Qué Fabricar
+                        <span class="badge bg-dark bg-opacity-50 ms-1" th:text="${#lists.size(panel.produccion)}">0</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneRecComp" type="button">
+                        <i class="bi bi-cart-plus me-1"></i> Qué Comprar
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(panel.compras)}">0</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneRecCob" type="button">
+                        <i class="bi bi-wallet2 me-1"></i> Prioridad Cobranzas
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(panel.cobranzas)}">0</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneRecCli" type="button">
+                        <i class="bi bi-people me-1"></i> Recompra Clientes
+                        <span class="badge bg-secondary bg-opacity-25 text-light ms-1" th:text="${#lists.size(panel.recompras)}">0</span>
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: QUÉ FABRICAR -->
+                <div class="tab-pane fade show active" id="paneRecProd">
+                    <div th:if="${#lists.isEmpty(panel.produccion)}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-check-circle-fill fs-1 text-success d-block mb-2"></i>
+                            <div class="fw-bold mb-1">Tu stock de zapatillas cubre la demanda actual</div>
+                            <div class="small text-secondary">No se detectaron tallas críticas ni pedidos sin cobertura.</div>
+                        </div>
+                    </div>
+
+                    <div class="sf-stagger" th:unless="${#lists.isEmpty(panel.produccion)}">
+                        <div th:each="fab : ${panel.produccion}" class="sf-order-card">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                    <div class="sf-order-thumb-box"
+                                         th:classappend="${fab.variante.imagenEfectiva == null ? 'sf-order-thumb-empty' : ''}">
+                                        <img th:if="${fab.variante.imagenEfectiva != null}"
+                                             th:src="${fab.variante.imagenEfectiva}"
+                                             th:alt="${fab.variante.modelo.nombre}"
+                                             class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                        <i th:if="${fab.variante.imagenEfectiva == null}" class="bi bi-box-seam-fill"></i>
+                                    </div>
+                                    <div>
+                                        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                            <span class="badge"
+                                                  th:classappend="${fab.prioridad == 'URGENTE' ? 'bg-danger bg-opacity-25 text-danger' :
+                                                                  (fab.prioridad == 'ALTA' ? 'bg-warning bg-opacity-25 text-warning' : 'bg-info bg-opacity-25 text-info')}"
+                                                  th:text="${fab.prioridad}"></span>
+                                            <span class="fw-bold text-white"
+                                                  th:text="${fab.variante.modelo.nombre + ' — Talla ' + fab.variante.talla.nombre}"></span>
+                                            <span class="small text-warning fw-semibold" th:text="${fab.variante.codigoSku}"></span>
+                                        </div>
+
+                                        <div class="small text-secondary d-flex flex-wrap align-items-center gap-2 mb-1">
+                                            <span class="d-inline-flex align-items-center gap-1">
+                                                <span class="sf-swatch" style="width: 11px; height: 11px;" th:styleappend="${fab.variante.color.estiloSwatch}"></span>
+                                                <span th:text="${fab.variante.color.nombre}"></span>
+                                            </span>
+                                            <span>•</span>
+                                            <span>Stock: <strong class="text-white" th:text="${fab.stockActual}">0</strong></span>
+                                            <span>•</span>
+                                            <span>Vendidos 30d: <strong class="text-success" th:text="${fab.vendidos30Dias}">0</strong></span>
+                                            <span th:if="${fab.paresEnPedidos > 0}">
+                                                • Pedidos: <strong class="text-warning" th:text="${fab.paresEnPedidos}">0</strong>
+                                            </span>
+                                        </div>
+
+                                        <div class="small text-light">
+                                            <i class="bi bi-lightbulb text-warning me-1"></i>
+                                            <span th:text="${fab.motivo}"></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center gap-4">
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Fabricar sugerido</div>
+                                        <div class="sf-metric-value text-warning" th:text="${fab.paresSugeridos + ' pares'}"></div>
+                                    </div>
+
+                                    <div class="d-flex flex-column gap-1">
+                                        <a th:if="${fab.tieneReceta}" th:href="@{/produccion}" class="btn btn-success btn-sm px-3">
+                                            <i class="bi bi-play-fill me-1"></i> Producir
+                                        </a>
+                                        <a th:unless="${fab.tieneReceta}" th:href="@{/fichas}" class="btn btn-outline-warning btn-sm px-3">
+                                            Crear Costeo
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: QUÉ MATERIALES COMPRAR -->
+                <div class="tab-pane fade" id="paneRecComp">
+                    <div th:if="${#lists.isEmpty(panel.compras)}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-check-circle-fill fs-1 text-success d-block mb-2"></i>
+                            <div class="fw-bold mb-1">Almacén de materia prima abastecido</div>
+                            <div class="small text-secondary">No hay insumos críticos ni faltantes proyectados para la producción recomendada.</div>
+                        </div>
+                    </div>
+
+                    <div class="sf-stagger" th:unless="${#lists.isEmpty(panel.compras)}">
+                        <div th:each="mat : ${panel.compras}" class="sf-order-card">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="flex-grow-1" style="min-width: 260px;">
+                                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                        <span class="badge"
+                                              th:classappend="${mat.prioridad == 'URGENTE' ? 'bg-danger bg-opacity-25 text-danger' :
+                                                              (mat.prioridad == 'ALTA' ? 'bg-warning bg-opacity-25 text-warning' : 'bg-info bg-opacity-25 text-info')}"
+                                              th:text="${mat.prioridad}"></span>
+                                        <span class="fw-bold text-white" th:text="${mat.material.nombre}"></span>
+                                        <span class="small text-warning fw-semibold" th:text="${mat.material.codigo}"></span>
+                                    </div>
+
+                                    <div class="small text-secondary d-flex flex-wrap gap-3 mb-1">
+                                        <span>Actual: <strong class="text-white" th:text="${#numbers.formatDecimal(mat.stockActual, 1, 2) + ' ' + mat.material.unidad.abreviatura}"></strong></span>
+                                        <span>Mínimo: <strong th:text="${#numbers.formatDecimal(mat.stockMinimo, 1, 2)}"></strong></span>
+                                        <span th:if="${mat.enCamino > 0}" class="text-info">
+                                            En camino: <strong th:text="${'+' + #numbers.formatDecimal(mat.enCamino, 1, 2)}"></strong>
+                                        </span>
+                                        <span th:if="${mat.demandaProduccion > 0}" class="text-warning">
+                                            Requiere taller: <strong th:text="${#numbers.formatDecimal(mat.demandaProduccion, 1, 2)}"></strong>
+                                        </span>
+                                    </div>
+
+                                    <div class="small text-light">
+                                        <i class="bi bi-lightbulb text-warning me-1"></i>
+                                        <span th:text="${mat.motivo}"></span>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center gap-4">
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Comprar sugerido</div>
+                                        <div class="sf-metric-value text-info"
+                                             th:text="${#numbers.formatDecimal(mat.cantidadSugerida, 1, 2) + ' ' + mat.material.unidad.abreviatura}"></div>
+                                        <div class="small text-secondary"
+                                             th:text="${'Est. S/ ' + #numbers.formatDecimal(mat.costoEstimado, 1, 2)}"></div>
+                                    </div>
+
+                                    <a th:href="@{/compras}" class="btn btn-primary btn-sm px-3">
+                                        <i class="bi bi-cart-plus me-1"></i> Comprar
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 3: PRIORIDAD DE COBRANZAS -->
+                <div class="tab-pane fade" id="paneRecCob">
+                    <div th:if="${#lists.isEmpty(panel.cobranzas)}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-check-circle-fill fs-1 text-success d-block mb-2"></i>
+                            <div class="fw-bold mb-1">Sin deudas pendientes por cobrar</div>
+                            <div class="small text-secondary">Todos tus clientes están al día en sus pagos.</div>
+                        </div>
+                    </div>
+
+                    <div class="sf-stagger" th:unless="${#lists.isEmpty(panel.cobranzas)}">
+                        <div th:each="cob : ${panel.cobranzas}" class="sf-order-card">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="flex-grow-1" style="min-width: 260px;">
+                                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                        <span class="badge"
+                                              th:classappend="${cob.prioridad == 'URGENTE' ? 'bg-danger bg-opacity-25 text-danger' :
+                                                              (cob.prioridad == 'ALTA' ? 'bg-warning bg-opacity-25 text-warning' :
+                                                              (cob.prioridad == 'MEDIA' ? 'bg-info bg-opacity-25 text-info' : 'bg-secondary bg-opacity-25 text-light'))}"
+                                              th:text="${cob.prioridad}"></span>
+                                        <a th:href="@{/clientes/{id}/perfil(id=${cob.cliente.idCliente})}"
+                                           class="fw-bold text-white text-decoration-none"
+                                           th:text="${cob.cliente.nombreRazonSocial}"></a>
+                                        <span class="small text-secondary"
+                                              th:text="${cob.concentracionPct + '% de tu cartera por cobrar'}"></span>
+                                    </div>
+
+                                    <div class="small text-secondary d-flex flex-wrap gap-3 mb-1">
+                                        <span th:text="${cob.ventasConSaldo + ' venta(s) con saldo'}"></span>
+                                        <span th:if="${cob.deudaVencida > 0}" class="text-danger fw-semibold"
+                                              th:text="${'Vencido: S/ ' + #numbers.formatDecimal(cob.deudaVencida, 1, 2)}"></span>
+                                        <span th:if="${cob.cliente.telefono != null and !#strings.isEmpty(cob.cliente.telefono)}">
+                                            <i class="bi bi-telephone me-1"></i><span th:text="${cob.cliente.telefono}"></span>
+                                        </span>
+                                    </div>
+
+                                    <div class="small text-light">
+                                        <i class="bi bi-lightbulb text-warning me-1"></i>
+                                        <span th:text="${cob.accionSugerida}"></span>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center gap-4">
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Saldo Total</div>
+                                        <div class="sf-metric-value text-danger"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(cob.deudaTotal, 1, 2)}"></div>
+                                    </div>
+
+                                    <a th:href="@{/cobranzas(clienteId=${cob.cliente.idCliente})}" class="btn btn-primary btn-sm px-3">
+                                        <i class="bi bi-wallet2 me-1"></i> Cobrar
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 4: OPORTUNIDADES DE RECOMPRA -->
+                <div class="tab-pane fade" id="paneRecCli">
+                    <div th:if="${#lists.isEmpty(panel.recompras)}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-stars fs-1 text-warning d-block mb-2"></i>
+                            <div class="fw-bold mb-1">Tus clientes activos están comprando dentro de su frecuencia normal</div>
+                            <div class="small text-secondary">Cuando un cliente habitual supere su ciclo normal o lleve 30 días sin pedir, aparecerá aquí.</div>
+                        </div>
+                    </div>
+
+                    <div class="sf-stagger" th:unless="${#lists.isEmpty(panel.recompras)}">
+                        <div th:each="cli : ${panel.recompras}" class="sf-order-card">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="flex-grow-1" style="min-width: 260px;">
+                                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                        <span class="badge"
+                                              th:classappend="${cli.categoria == 'VIP' ? 'bg-warning bg-opacity-25 text-warning' : 'bg-success bg-opacity-25 text-success'}"
+                                              th:text="${cli.categoria}"></span>
+                                        <span class="fw-bold text-white" th:text="${cli.cliente.nombreRazonSocial}"></span>
+                                        <span class="small text-warning fw-semibold"
+                                              th:text="${'Hace ' + cli.diasSinComprar + ' días'}"></span>
+                                    </div>
+
+                                    <div class="small text-secondary d-flex flex-wrap gap-3 mb-1">
+                                        <span>Histórico: <strong class="text-success" th:text="${'S/ ' + #numbers.formatDecimal(cli.totalComprado, 1, 2)}"></strong></span>
+                                        <span th:text="${cli.totalPares + ' pares'}"></span>
+                                        <span th:if="${cli.cliente.telefono != null and !#strings.isEmpty(cli.cliente.telefono)}">
+                                            <i class="bi bi-telephone me-1"></i><span th:text="${cli.cliente.telefono}"></span>
+                                        </span>
+                                    </div>
+
+                                    <div class="small text-light">
+                                        <i class="bi bi-lightbulb text-warning me-1"></i>
+                                        <span th:text="${cli.mensajeSugerido}"></span>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center gap-2">
+                                    <a th:href="@{/clientes/{id}/perfil(id=${cli.cliente.idCliente})}" class="btn btn-outline-info btn-sm px-3">
+                                        Ver Perfil
+                                    </a>
+                                    <a th:href="@{/pedidos}" class="btn btn-success btn-sm px-3">
+                                        Tomar Pedido
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

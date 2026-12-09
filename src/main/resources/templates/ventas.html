@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Ventas')}"></head>
+<body>
+<style>
+    .sf-corrida-box {
+        background: rgba(13, 15, 18, 0.78);
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        border-radius: 13px;
+        padding: 0.9rem 1rem;
+    }
+    .sf-corrida-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.55rem;
+    }
+    .sf-corrida-tile {
+        width: 84px;
+        background: #16191F;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        padding: 0.45rem;
+        text-align: center;
+        transition: border-color 0.15s ease;
+    }
+    .sf-corrida-tile.has-qty {
+        border-color: #10B981;
+        background: rgba(16, 185, 129, 0.1);
+    }
+    .sf-corrida-tile.sin-stock {
+        opacity: 0.45;
+    }
+    .sf-corrida-tile input {
+        text-align: center;
+        font-weight: 700;
+        padding: 0.2rem 0.25rem;
+    }
+</style>
+
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('ventas')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Registro e Historial de Ventas')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <div th:if="${pedidoOrigen != null}" class="alert alert-warning py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>
+                    <i class="bi bi-bag-check-fill me-1"></i>
+                    Facturando desde el pedido <strong th:text="${pedidoOrigen.codigo}"></strong>
+                    (<span th:text="${pedidoOrigen.cliente.nombreRazonSocial}"></span>).
+                </span>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-success btn-sm py-0" data-bs-toggle="modal" data-bs-target="#modalNuevaVenta">
+                        Abrir formulario
+                    </button>
+                    <a th:href="@{/ventas}" class="btn btn-outline-secondary btn-sm py-0">Cambiar a venta directa</a>
+                </div>
+            </div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Ventas</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntVentasVisibles" th:text="${#lists.size(ventas)}">0</strong> ventas
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarVenta" placeholder="Buscar por código, cliente, pedido o modelo..." oninput="filtrarVentas()">
+                    </div>
+
+                    <button type="button" class="btn btn-success px-3 d-flex align-items-center gap-2"
+                            data-bs-toggle="modal" data-bs-target="#modalNuevaVenta">
+                        <i class="bi bi-plus-lg"></i> Nueva Venta
+                    </button>
+                </div>
+            </div>
+
+            <!-- CUERPO EN 2 COLUMNAS: FILTROS (IZQ) + TARJETAS DE VENTAS (DER) -->
+            <div class="row g-4">
+                <!-- PANEL DE FILTROS IZQUIERDO -->
+                <div class="col-lg-3">
+                    <div class="sf-filter-panel">
+                        <div class="sf-filter-title">Estado de Pago</div>
+                        <div class="sf-status-grid">
+                            <button type="button" class="sf-status-chip active" data-pago="TODOS" onclick="seleccionarPago(this)">
+                                <span>Todas</span>
+                                <span class="sf-chip-count" id="vp-TODOS">0</span>
+                            </button>
+                            <button type="button" class="sf-status-chip" data-pago="PAGADO" onclick="seleccionarPago(this)">
+                                <span>Pagadas</span>
+                                <span class="sf-chip-count" id="vp-PAGADO">0</span>
+                            </button>
+                            <button type="button" class="sf-status-chip" data-pago="PENDIENTE" onclick="seleccionarPago(this)">
+                                <span>Con saldo</span>
+                                <span class="sf-chip-count" id="vp-PENDIENTE">0</span>
+                            </button>
+                            <button type="button" class="sf-status-chip" data-pago="VENCIDO" onclick="seleccionarPago(this)">
+                                <span>Vencidas</span>
+                                <span class="sf-chip-count" id="vp-VENCIDO">0</span>
+                            </button>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="sf-filter-title">Tipo de Venta</div>
+                            <select id="filtroTipoVenta" class="form-select form-select-sm" onchange="filtrarVentas()">
+                                <option value="">Contado y Crédito</option>
+                                <option value="CONTADO">Solo Contado</option>
+                                <option value="CREDITO">Solo Crédito</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="sf-filter-title">Cliente</div>
+                            <select id="filtroClienteVenta" class="form-select form-select-sm" onchange="filtrarVentas()">
+                                <option value="">Todos los clientes</option>
+                                <option th:each="c : ${clientes}" th:value="${c.idCliente}" th:text="${c.nombreRazonSocial}"></option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="sf-filter-title">Ordenar por</div>
+                            <select id="ordenVentas" class="form-select form-select-sm" onchange="filtrarVentas()">
+                                <option value="recientes">Más recientes primero</option>
+                                <option value="antiguas">Más antiguas primero</option>
+                                <option value="monto_desc">Mayor monto total</option>
+                                <option value="saldo_desc">Mayor saldo pendiente</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="sf-filter-title">Monto Total (S/)</div>
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <input type="number" id="ventaMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarVentas()">
+                                </div>
+                                <div class="col-6">
+                                    <input type="number" id="ventaMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarVentas()">
+                                </div>
+                            </div>
+                        </div>
+
+                        <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosVentas()">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TARJETAS HORIZONTALES DE VENTAS -->
+                <div class="col-lg-9">
+                    <div th:if="${#lists.isEmpty(ventas)}" class="card">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-bag-x fs-1 text-secondary d-block mb-2"></i>
+                            <div class="fw-semibold mb-1">Aún no hay ventas registradas</div>
+                            <div class="small text-secondary mb-3">Haz clic en "+ Nueva Venta" para facturar y descontar tu stock automáticamente.</div>
+                            <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevaVenta">
+                                <i class="bi bi-plus-lg me-1"></i> Nueva Venta
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="sinResultadosVentas" class="card d-none">
+                        <div class="card-body text-center text-secondary py-4">
+                            No se encontraron ventas con esos filtros.
+                        </div>
+                    </div>
+
+                    <div id="listaTarjetasVentas" class="sf-stagger">
+                        <div th:each="v, stat : ${ventas}"
+                             th:with="grupoPago=${v.estadoCalculado == 'PAGADO' ? 'PAGADO' : (v.estadoCalculado == 'VENCIDO' ? 'VENCIDO' : 'PENDIENTE')}"
+                             class="sf-order-card item-venta"
+                             th:attr="data-pago=${grupoPago},
+                                      data-tipo=${v.tipoVenta},
+                                      data-cliente=${v.cliente.idCliente},
+                                      data-monto=${v.total},
+                                      data-saldo=${v.saldoPendiente},
+                                      data-idx=${stat.index}">
+
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                    <div class="sf-order-thumb-box"
+                                         th:classappend="${#lists.isEmpty(v.detalles) or v.detalles[0].variante.imagenEfectiva == null ? 'sf-order-thumb-empty' : ''}">
+                                        <img th:if="${!#lists.isEmpty(v.detalles) and v.detalles[0].variante.imagenEfectiva != null}"
+                                             th:src="${v.detalles[0].variante.imagenEfectiva}"
+                                             th:alt="${v.detalles[0].variante.modelo.nombre + ' - ' + v.detalles[0].variante.color.nombre}"
+                                             class="sf-thumb" style="width: 100%; height: 100%; border: none; border-radius: 0;">
+                                        <i th:if="${#lists.isEmpty(v.detalles) or v.detalles[0].variante.imagenEfectiva == null}"
+                                           class="bi bi-receipt-cutoff"></i>
+                                        <span th:if="${#lists.size(v.detalles) > 1}"
+                                              class="sf-order-more-badge"
+                                              th:text="${'+' + (#lists.size(v.detalles) - 1)}"></span>
+                                    </div>
+
+                                    <div>
+                                        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                            <span class="fw-bold text-warning" th:text="${v.codigo}"></span>
+                                            <span class="fw-bold fs-6 text-white" th:text="${v.cliente.nombreRazonSocial}"></span>
+                                        </div>
+
+                                        <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                            <span class="badge"
+                                                  th:classappend="${v.estadoCalculado == 'PAGADO' ? 'bg-success bg-opacity-25 text-success' :
+                                                                  (v.estadoCalculado == 'VENCIDO' ? 'bg-danger bg-opacity-25 text-danger' : 'bg-warning bg-opacity-25 text-warning')}"
+                                                  th:text="${v.estadoCalculado}"></span>
+
+                                            <span class="badge bg-secondary bg-opacity-25 text-light" th:text="${v.tipoVenta}"></span>
+
+                                            <span class="badge bg-secondary bg-opacity-25 text-light"
+                                                  th:text="${v.totalPares + ' pares'}"></span>
+
+                                            <span class="text-secondary">
+                                                <i class="bi bi-calendar3 me-1"></i>
+                                                <span th:text="${#temporals.format(v.fecha, 'dd/MM/yyyy HH:mm')}"></span>
+                                            </span>
+                                        </div>
+
+                                        <div class="small text-secondary mt-1 d-flex align-items-center flex-wrap gap-2">
+                                            <span th:if="${v.pedido != null}" class="text-warning">
+                                                <i class="bi bi-link-45deg"></i><span th:text="${'Pedido ' + v.pedido.codigo}"></span>
+                                            </span>
+                                            <span th:if="${v.fechaVencimiento != null}"
+                                                  th:text="${'Vence: ' + #temporals.format(v.fechaVencimiento, 'dd/MM/yyyy')}"></span>
+                                            <span th:each="det, dStat : ${v.detalles}" th:if="${dStat.index < 2}" class="d-inline-flex align-items-center gap-1">
+                                                <span class="sf-swatch" style="width: 12px; height: 12px;" th:styleappend="${det.variante.color.estiloSwatch}"></span>
+                                                <span th:text="${det.cantidad + 'x ' + det.variante.modelo.nombre + ' T' + det.variante.talla.nombre}"></span>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center flex-wrap gap-4">
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Total</div>
+                                        <div class="sf-metric-value fs-6"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(v.total, 1, 2)}"></div>
+                                    </div>
+
+                                    <div class="text-end">
+                                        <div class="sf-metric-label">Pagado</div>
+                                        <div class="sf-metric-value fs-6 text-success"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(v.totalPagado, 1, 2)}"></div>
+                                    </div>
+
+                                    <div class="text-end" style="min-width: 95px;">
+                                        <div class="sf-metric-label">Saldo</div>
+                                        <div class="sf-metric-value"
+                                             th:classappend="${v.saldoPendiente > 0 ? 'text-danger' : 'text-secondary'}"
+                                             th:text="${'S/ ' + #numbers.formatDecimal(v.saldoPendiente, 1, 2)}"></div>
+                                    </div>
+
+                                    <div class="d-flex align-items-center gap-2">
+                                        <a th:if="${v.saldoPendiente > 0}"
+                                           th:href="@{/cobranzas(clienteId=${v.cliente.idCliente})}"
+                                           class="btn btn-primary btn-sm px-3" title="Registrar abono en Cobranzas">
+                                            <i class="bi bi-wallet2 me-1"></i> Cobrar
+                                        </a>
+
+                                        <a th:href="@{/ventas/{id}/comprobante(id=${v.idVenta})}"
+                                           target="_blank"
+                                           class="btn btn-outline-info btn-sm"
+                                           title="Imprimir Nota de Venta / PDF">
+                                            <i class="bi bi-printer"></i>
+                                        </a>
+
+                                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                data-bs-toggle="collapse"
+                                                th:attr="data-bs-target=${'#detVenta-' + v.idVenta}"
+                                                title="Ver detalle de zapatillas vendidas">
+                                            <i class="bi bi-three-dots"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="collapse sf-order-details-collapse" th:id="${'detVenta-' + v.idVenta}">
+                                <div class="small fw-semibold text-secondary mb-2">Detalle completo de la venta:</div>
+                                <div th:each="det : ${v.detalles}" class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 small">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <img th:if="${det.variante.imagenEfectiva != null}"
+                                             th:src="${det.variante.imagenEfectiva}"
+                                             th:alt="${det.variante.modelo.nombre + ' - ' + det.variante.color.nombre}"
+                                             class="sf-thumb" style="width: 36px; height: 36px;">
+                                        <span th:if="${det.variante.imagenEfectiva == null}" class="sf-thumb-placeholder" style="width: 36px; height: 36px;">
+                                            <i class="bi bi-image"></i>
+                                        </span>
+                                        <span class="sf-swatch" th:style="${det.variante.color.estiloSwatch}"></span>
+                                        <span class="fw-semibold" th:text="${det.cantidad + 'x'}"></span>
+                                        <span th:text="${det.variante.modelo.nombre + ' T' + det.variante.talla.nombre + ' ' + det.variante.color.nombre}"></span>
+                                    </div>
+                                    <div class="text-secondary">
+                                        <span th:text="${'S/ ' + #numbers.formatDecimal(det.precioUnitario, 1, 2) + ' c/u'}"></span>
+                                        <strong class="text-light ms-2"
+                                                th:text="${'S/ ' + #numbers.formatDecimal(det.precioUnitario * det.cantidad, 1, 2)}"></strong>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL: NUEVA VENTA (CON CARGA RÁPIDA POR CORRIDA DE TALLAS) -->
+<div class="modal fade" id="modalNuevaVenta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-bag-check-fill text-success me-2"></i>
+                    <span th:text="${pedidoOrigen != null ? 'Facturar Pedido ' + pedidoOrigen.codigo : 'Registrar Nueva Venta'}"></span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+
+            <form th:action="@{/ventas/crear}" method="post">
+                <input type="hidden" name="idPedido" th:value="${pedidoOrigen != null ? pedidoOrigen.idPedido : ''}">
+
+                <div class="modal-body">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small">Cliente</label>
+                            <select name="idCliente" class="form-select form-select-sm" required>
+                                <option value="">-- Selecciona un cliente --</option>
+                                <option th:each="c : ${clientes}" th:value="${c.idCliente}"
+                                        th:selected="${pedidoOrigen != null and pedidoOrigen.cliente.idCliente == c.idCliente}"
+                                        th:text="${c.nombreRazonSocial + ' (Créd: S/ ' + c.limiteCredito + ' / ' + c.diasCredito + 'd)'}">
+                                </option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">Tipo de venta</label>
+                            <select name="tipoVenta" id="tipoVenta" class="form-select form-select-sm" onchange="toggleCredito()">
+                                <option value="CONTADO">CONTADO</option>
+                                <option value="CREDITO">CRÉDITO</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">Método de pago</label>
+                            <select name="metodoPagoInicial" class="form-select form-select-sm">
+                                <option value="EFECTIVO">Efectivo</option>
+                                <option value="YAPE">Yape</option>
+                                <option value="PLIN">Plin</option>
+                                <option value="TRANSFERENCIA">Transferencia</option>
+                                <option value="TARJETA">Tarjeta</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Referencia / Operación (opc.)</label>
+                            <input type="text" name="referenciaInicial" class="form-control form-control-sm" placeholder="N° Yape o transferencia">
+                        </div>
+                    </div>
+
+                    <!-- Campos solo para CRÉDITO -->
+                    <div id="bloqueCredito" class="row g-3 mb-3 p-3 rounded d-none"
+                         style="background: rgba(13,15,18,0.65); border: 1px solid rgba(245,158,11,0.25);">
+                        <div class="col-md-3">
+                            <label class="form-label small text-warning">Adelanto inicial (S/)</label>
+                            <input type="number" step="0.01" min="0" value="0.00" name="pagoInicial" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Fecha vencimiento (opc.)</label>
+                            <input type="date" name="fechaVencimiento" class="form-control form-control-sm">
+                            <div class="form-text">Vacío = usa días de crédito del cliente.</div>
+                        </div>
+                        <div class="col-md-6 d-flex align-items-center">
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" name="autorizarExcesoCredito" value="true" id="chkExceso">
+                                <label class="form-check-label small" for="chkExceso">
+                                    Autorizar exceso de límite de crédito (permiso administrativo)
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- BLOQUE: CARGA RÁPIDA POR CORRIDA / DOCENA (RESPETA STOCK REAL) -->
+                    <div class="sf-corrida-box mb-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div class="fw-bold small text-success">
+                                <i class="bi bi-grid-3x3-gap-fill me-1"></i> Venta Rápida por Corrida / Docena
+                            </div>
+                            <span class="small text-secondary">Solo permite vender hasta el stock disponible por talla.</span>
+                        </div>
+
+                        <div class="row g-2 align-items-end mb-2">
+                            <div class="col-md-4">
+                                <label class="form-label small mb-1">Modelo</label>
+                                <select id="corridaVentaModelo" class="form-select form-select-sm" onchange="cargarColoresCorridaVenta()">
+                                    <option value="">-- Elige un modelo --</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small mb-1">Color</label>
+                                <select id="corridaVentaColor" class="form-select form-select-sm" onchange="renderizarGrillaCorridaVenta()" disabled>
+                                    <option value="">-- Elige color --</option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small mb-1">Precio par (S/)</label>
+                                <input type="number" id="corridaVentaPrecio" step="0.01" min="0" class="form-control form-control-sm"
+                                       placeholder="Auto" oninput="actualizarResumenCorridaVenta()">
+                            </div>
+                            <div class="col-md-2">
+                                <button type="button" class="btn btn-success btn-sm w-100" onclick="agregarCorridaAVenta()">
+                                    <i class="bi bi-plus-lg me-1"></i> Agregar
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="corridaVentaContenedor" class="d-none pt-2 border-top border-secondary border-opacity-25">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                <div class="d-flex flex-wrap gap-1">
+                                    <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" onclick="aplicarPresetCorridaVenta('uno')">+1 c/u</button>
+                                    <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" onclick="aplicarPresetCorridaVenta('dos')">+2 c/u</button>
+                                    <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" onclick="aplicarPresetCorridaVenta('docena')">Docena (12)</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="aplicarPresetCorridaVenta('limpiar')">Limpiar</button>
+                                </div>
+                                <div class="small">
+                                    <span id="corridaVentaResumen" class="text-secondary">0 pares seleccionados</span>
+                                    <span id="corridaVentaFeedback" class="ms-2 text-success fw-semibold"></span>
+                                </div>
+                            </div>
+                            <div id="corridaVentaGrilla" class="sf-corrida-grid"></div>
+                        </div>
+                    </div>
+
+                    <!-- Detalle de Zapatillas -->
+                    <div class="table-responsive mb-2">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                            <tr>
+                                <th style="width: 9%">Vista</th>
+                                <th style="width: 44%">Zapatilla (Stock disponible)</th>
+                                <th style="width: 12%">Pares</th>
+                                <th style="width: 16%">Precio Unit. (S/)</th>
+                                <th style="width: 14%" class="text-end">Subtotal</th>
+                                <th style="width: 5%"></th>
+                            </tr>
+                            </thead>
+                            <tbody id="tbodyVenta">
+                            <!-- Precargado desde un Pedido -->
+                            <th:block th:if="${pedidoOrigen != null}">
+                                <tr th:each="dp : ${pedidoOrigen.detalles}" class="fila-detalle">
+                                    <td>
+                                        <div class="d-flex align-items-center gap-2 cel-preview">
+                                            <img th:if="${dp.variante.imagenEfectiva != null}" th:src="${dp.variante.imagenEfectiva}"
+                                                 class="sf-thumb" style="width: 40px; height: 40px;" alt="Zapatilla">
+                                            <span th:if="${dp.variante.imagenEfectiva == null}" class="sf-thumb-placeholder" style="width: 40px; height: 40px;">
+                                                <i class="bi bi-image"></i>
+                                            </span>
+                                            <span class="sf-swatch" th:style="${dp.variante.color.estiloSwatch}"></span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <select name="varianteIds" class="form-select form-select-sm sel-variante" required onchange="actualizarVarianteVenta(this)">
+                                            <option value="" data-precio="0" data-img="" data-swatch="" data-titulo="">-- Selecciona zapatilla --</option>
+                                            <option th:each="inv : ${inventarios}"
+                                                    th:value="${inv.variante.idVariante}"
+                                                    th:selected="${inv.variante.idVariante == dp.variante.idVariante}"
+                                                    th:attr="data-precio=${inv.variante.precioEfectivo},
+                                                             data-img=${inv.variante.imagenEfectiva != null ? inv.variante.imagenEfectiva : ''},
+                                                             data-swatch=${inv.variante.color.estiloSwatch},
+                                                             data-titulo=${inv.variante.modelo.nombre + ' T' + inv.variante.talla.nombre + ' ' + inv.variante.color.nombre},
+                                                             data-modelo-id=${inv.variante.modelo.idModelo},
+                                                             data-modelo-nom=${inv.variante.modelo.codigo + ' - ' + inv.variante.modelo.nombre},
+                                                             data-color-id=${inv.variante.color.idColor},
+                                                             data-color-nom=${inv.variante.color.nombre},
+                                                             data-talla-nom=${inv.variante.talla.nombre},
+                                                             data-talla-ord=${inv.variante.talla.orden},
+                                                             data-stock=${inv.stockActual}"
+                                                    th:text="${inv.variante.codigoSku + ' | ' + inv.variante.modelo.nombre + ' T' + inv.variante.talla.nombre + ' ' + inv.variante.color.nombre + ' (Stock: ' + inv.stockActual + ')'}">
+                                            </option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input type="number" name="cantidades" min="1" th:value="${dp.cantidad}"
+                                               class="form-control form-control-sm inp-cant" required oninput="recalcularTotalVenta()">
+                                    </td>
+                                    <td>
+                                        <input type="number" name="precios" step="0.01" min="0" th:value="${dp.precioUnitario}"
+                                               class="form-control form-control-sm inp-precio" required oninput="recalcularTotalVenta()">
+                                    </td>
+                                    <td class="text-end fw-semibold cel-subtotal">S/ 0.00</td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaVenta(this)">×</button>
+                                    </td>
+                                </tr>
+                            </th:block>
+
+                            <!-- Venta directa -->
+                            <tr th:if="${pedidoOrigen == null}" class="fila-detalle">
+                                <td>
+                                    <div class="d-flex align-items-center gap-2 cel-preview">
+                                        <span class="sf-thumb-placeholder" style="width: 40px; height: 40px;"><i class="bi bi-image"></i></span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <select name="varianteIds" class="form-select form-select-sm sel-variante" required onchange="actualizarVarianteVenta(this)">
+                                        <option value="" data-precio="0" data-img="" data-swatch="" data-titulo="">-- Selecciona zapatilla --</option>
+                                        <option th:each="inv : ${inventarios}"
+                                                th:value="${inv.variante.idVariante}"
+                                                th:attr="data-precio=${inv.variante.precioEfectivo},
+                                                         data-img=${inv.variante.imagenEfectiva != null ? inv.variante.imagenEfectiva : ''},
+                                                         data-swatch=${inv.variante.color.estiloSwatch},
+                                                         data-titulo=${inv.variante.modelo.nombre + ' T' + inv.variante.talla.nombre + ' ' + inv.variante.color.nombre},
+                                                         data-modelo-id=${inv.variante.modelo.idModelo},
+                                                         data-modelo-nom=${inv.variante.modelo.codigo + ' - ' + inv.variante.modelo.nombre},
+                                                         data-color-id=${inv.variante.color.idColor},
+                                                         data-color-nom=${inv.variante.color.nombre},
+                                                         data-talla-nom=${inv.variante.talla.nombre},
+                                                         data-talla-ord=${inv.variante.talla.orden},
+                                                         data-stock=${inv.stockActual}"
+                                                th:text="${inv.variante.codigoSku + ' | ' + inv.variante.modelo.nombre + ' T' + inv.variante.talla.nombre + ' ' + inv.variante.color.nombre + ' (Stock: ' + inv.stockActual + ')'}">
+                                        </option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="number" name="cantidades" min="1" value="1"
+                                           class="form-control form-control-sm inp-cant" required oninput="recalcularTotalVenta()">
+                                </td>
+                                <td>
+                                    <input type="number" name="precios" step="0.01" min="0" value="0.00"
+                                           class="form-control form-control-sm inp-precio" required oninput="recalcularTotalVenta()">
+                                </td>
+                                <td class="text-end fw-semibold cel-subtotal">S/ 0.00</td>
+                                <td class="text-end">
+                                    <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaVenta(this)">×</button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <button type="button" class="btn btn-outline-info btn-sm" onclick="agregarFilaVenta()">
+                        <i class="bi bi-plus-circle me-1"></i> Agregar fila manual
+                    </button>
+                </div>
+
+                <div class="modal-footer border-secondary border-opacity-25 d-flex justify-content-between">
+                    <div>
+                        <div class="small text-secondary">Al confirmar se descontará el stock automáticamente.</div>
+                        <div>
+                            <span class="small text-secondary me-2" id="totalParesVenta">0 pares</span>
+                            <span class="fs-5 fw-bold">Total: <span id="totalVenta" class="text-success">S/ 0.00</span></span>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-success btn-sm px-4">Confirmar Venta</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    let pagoFiltro = 'TODOS';
+    let catalogoCorridaVenta = [];
+    const tienePedidoOrigen = /*[[${pedidoOrigen != null}]]*/ false;
+
+    function contarVentas() {
+        const items = document.querySelectorAll('.item-venta');
+        const c = { TODOS: items.length, PAGADO: 0, PENDIENTE: 0, VENCIDO: 0 };
+        items.forEach(el => {
+            const p = el.getAttribute('data-pago');
+            if (c[p] !== undefined) c[p]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('vp-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarPago(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        pagoFiltro = btn.getAttribute('data-pago');
+        filtrarVentas();
+    }
+
+    function filtrarVentas() {
+        const txt = (document.getElementById('buscarVenta').value || '').trim().toLowerCase();
+        const tipo = document.getElementById('filtroTipoVenta').value;
+        const cli = document.getElementById('filtroClienteVenta').value;
+        const vMin = parseFloat(document.getElementById('ventaMin').value);
+        const vMax = parseFloat(document.getElementById('ventaMax').value);
+        const orden = document.getElementById('ordenVentas').value;
+
+        const cont = document.getElementById('listaTarjetasVentas');
+        const items = Array.from(cont.querySelectorAll('.item-venta'));
+
+        items.sort((a, b) => {
+            const iA = parseInt(a.getAttribute('data-idx') || '0', 10);
+            const iB = parseInt(b.getAttribute('data-idx') || '0', 10);
+            const mA = parseFloat(a.getAttribute('data-monto') || '0');
+            const mB = parseFloat(b.getAttribute('data-monto') || '0');
+            const sA = parseFloat(a.getAttribute('data-saldo') || '0');
+            const sB = parseFloat(b.getAttribute('data-saldo') || '0');
+            if (orden === 'antiguas') return iB - iA;
+            if (orden === 'monto_desc') return mB - mA;
+            if (orden === 'saldo_desc') return sB - sA;
+            return iA - iB;
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const p = el.getAttribute('data-pago');
+            const t = el.getAttribute('data-tipo');
+            const c = el.getAttribute('data-cliente');
+            const m = parseFloat(el.getAttribute('data-monto') || '0');
+
+            const okPago = (pagoFiltro === 'TODOS' || p === pagoFiltro);
+            const okTipo = (!tipo || t === tipo);
+            const okCli = (!cli || c === cli);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const okMin = (isNaN(vMin) || m >= vMin);
+            const okMax = (isNaN(vMax) || m <= vMax);
+
+            const show = okPago && okTipo && okCli && okTxt && okMin && okMax;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntVentasVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosVentas');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosVentas() {
+        document.getElementById('buscarVenta').value = '';
+        document.getElementById('filtroTipoVenta').value = '';
+        document.getElementById('filtroClienteVenta').value = '';
+        document.getElementById('ventaMin').value = '';
+        document.getElementById('ventaMax').value = '';
+        document.getElementById('ordenVentas').value = 'recientes';
+        const btnTodos = document.querySelector('.sf-status-chip[data-pago="TODOS"]');
+        if (btnTodos) seleccionarPago(btnTodos);
+    }
+
+    // === VENTA RÁPIDA POR CORRIDA DE TALLAS ===
+    function inicializarCatalogoCorridaVenta() {
+        const primerSelect = document.querySelector('#tbodyVenta .sel-variante');
+        if (!primerSelect) return;
+
+        catalogoCorridaVenta = [];
+        const modelosMap = new Map();
+
+        Array.from(primerSelect.options).forEach(opt => {
+            if (!opt.value) return;
+            const item = {
+                idVariante: opt.value,
+                modeloId: opt.getAttribute('data-modelo-id'),
+                modeloNom: opt.getAttribute('data-modelo-nom'),
+                colorId: opt.getAttribute('data-color-id'),
+                colorNom: opt.getAttribute('data-color-nom'),
+                tallaNom: opt.getAttribute('data-talla-nom'),
+                tallaOrd: parseInt(opt.getAttribute('data-talla-ord') || '0', 10),
+                stock: parseInt(opt.getAttribute('data-stock') || '0', 10),
+                precio: parseFloat(opt.getAttribute('data-precio') || '0')
+            };
+            catalogoCorridaVenta.push(item);
+            if (!modelosMap.has(item.modeloId)) {
+                modelosMap.set(item.modeloId, item.modeloNom);
+            }
+        });
+
+        const selMod = document.getElementById('corridaVentaModelo');
+        selMod.innerHTML = '<option value="">-- Elige un modelo --</option>';
+        Array.from(modelosMap.entries())
+            .sort((a, b) => a[1].localeCompare(b[1]))
+            .forEach(([id, nom]) => {
+                const o = document.createElement('option');
+                o.value = id;
+                o.textContent = nom;
+                selMod.appendChild(o);
+            });
+    }
+
+    function cargarColoresCorridaVenta() {
+        const modId = document.getElementById('corridaVentaModelo').value;
+        const selCol = document.getElementById('corridaVentaColor');
+        const cont = document.getElementById('corridaVentaContenedor');
+        document.getElementById('corridaVentaFeedback').textContent = '';
+
+        selCol.innerHTML = '<option value="">-- Elige color --</option>';
+        if (!modId) {
+            selCol.disabled = true;
+            cont.classList.add('d-none');
+            return;
+        }
+
+        const coloresMap = new Map();
+        catalogoCorridaVenta.filter(i => i.modeloId === modId).forEach(i => {
+            if (!coloresMap.has(i.colorId)) coloresMap.set(i.colorId, i.colorNom);
+        });
+
+        Array.from(coloresMap.entries())
+            .sort((a, b) => a[1].localeCompare(b[1]))
+            .forEach(([id, nom]) => {
+                const o = document.createElement('option');
+                o.value = id;
+                o.textContent = nom;
+                selCol.appendChild(o);
+            });
+
+        selCol.disabled = false;
+        if (coloresMap.size === 1) {
+            selCol.selectedIndex = 1;
+            renderizarGrillaCorridaVenta();
+        } else {
+            cont.classList.add('d-none');
+        }
+    }
+
+    function ordenarTallasVenta(a, b) {
+        const nA = parseFloat(String(a.tallaNom).replace(',', '.'));
+        const nB = parseFloat(String(b.tallaNom).replace(',', '.'));
+        if (!isNaN(nA) && !isNaN(nB)) return nA - nB;
+        return a.tallaOrd - b.tallaOrd || a.tallaNom.localeCompare(b.tallaNom);
+    }
+
+    function renderizarGrillaCorridaVenta() {
+        const modId = document.getElementById('corridaVentaModelo').value;
+        const colId = document.getElementById('corridaVentaColor').value;
+        const cont = document.getElementById('corridaVentaContenedor');
+        const grilla = document.getElementById('corridaVentaGrilla');
+        document.getElementById('corridaVentaFeedback').textContent = '';
+
+        if (!modId || !colId) {
+            cont.classList.add('d-none');
+            return;
+        }
+
+        const tallas = catalogoCorridaVenta
+            .filter(i => i.modeloId === modId && i.colorId === colId)
+            .sort(ordenarTallasVenta);
+
+        if (tallas.length > 0) {
+            document.getElementById('corridaVentaPrecio').value = tallas[0].precio.toFixed(2);
+        }
+
+        grilla.innerHTML = '';
+        tallas.forEach(item => {
+            const agotado = item.stock <= 0;
+            const tile = document.createElement('div');
+            tile.className = 'sf-corrida-tile' + (agotado ? ' sin-stock' : '');
+            const badgeStock = agotado
+                ? `<div class="text-danger fw-semibold" style="font-size:0.68rem;">Agotado</div>`
+                : `<div class="text-secondary" style="font-size:0.68rem;">Stock: <strong class="text-success">${item.stock}</strong></div>`;
+
+            tile.innerHTML = `
+                <div class="fw-bold small text-warning">T${item.tallaNom}</div>
+                ${badgeStock}
+                <input type="number" min="0" max="${item.stock}" value="0" ${agotado ? 'disabled' : ''}
+                       class="form-control form-control-sm mt-1 inp-corrida-venta-qty"
+                       data-variante="${item.idVariante}"
+                       data-stock="${item.stock}"
+                       data-precio="${item.precio}"
+                       oninput="actualizarResumenCorridaVenta()">
+            `;
+            grilla.appendChild(tile);
+        });
+
+        cont.classList.remove('d-none');
+        actualizarResumenCorridaVenta();
+    }
+
+    function aplicarPresetCorridaVenta(tipo) {
+        const inputs = Array.from(document.querySelectorAll('#corridaVentaGrilla .inp-corrida-venta-qty:not(:disabled)'));
+        if (inputs.length === 0) return;
+
+        if (tipo === 'limpiar') {
+            inputs.forEach(inp => inp.value = 0);
+        } else if (tipo === 'uno') {
+            inputs.forEach(inp => {
+                const max = parseInt(inp.getAttribute('data-stock') || '0', 10);
+                inp.value = Math.min(max, parseInt(inp.value || '0', 10) + 1);
+            });
+        } else if (tipo === 'dos') {
+            inputs.forEach(inp => {
+                const max = parseInt(inp.getAttribute('data-stock') || '0', 10);
+                inp.value = Math.min(max, parseInt(inp.value || '0', 10) + 2);
+            });
+        } else if (tipo === 'docena') {
+            const cant = new Array(inputs.length).fill(0);
+            const maxs = inputs.map(inp => parseInt(inp.getAttribute('data-stock') || '0', 10));
+            const centro = (inputs.length - 1) / 2;
+            const ordenIdx = inputs.map((_, i) => i).sort((a, b) => Math.abs(a - centro) - Math.abs(b - centro));
+            let restante = 12;
+            while (restante > 0) {
+                let sumoEnVuelta = false;
+                for (const idx of ordenIdx) {
+                    if (restante <= 0) break;
+                    if (cant[idx] < maxs[idx]) {
+                        cant[idx]++;
+                        restante--;
+                        sumoEnVuelta = true;
+                    }
+                }
+                if (!sumoEnVuelta) break;
+            }
+            inputs.forEach((inp, i) => inp.value = cant[i]);
+        }
+        actualizarResumenCorridaVenta();
+    }
+
+    function actualizarResumenCorridaVenta() {
+        const precioGlobal = parseFloat(document.getElementById('corridaVentaPrecio').value);
+        let pares = 0;
+        let monto = 0;
+
+        document.querySelectorAll('#corridaVentaGrilla .inp-corrida-venta-qty').forEach(inp => {
+            const max = parseInt(inp.getAttribute('data-stock') || '0', 10);
+            let q = Math.max(0, parseInt(inp.value || '0', 10));
+            if (q > max) {
+                q = max;
+                inp.value = max;
+            }
+            const p = !isNaN(precioGlobal) ? precioGlobal : parseFloat(inp.getAttribute('data-precio') || '0');
+            inp.closest('.sf-corrida-tile').classList.toggle('has-qty', q > 0);
+            pares += q;
+            monto += q * p;
+        });
+
+        document.getElementById('corridaVentaResumen').innerHTML =
+            `<strong class="text-white">${pares} pares</strong> • <strong class="text-success">S/ ${monto.toFixed(2)}</strong>`;
+    }
+
+    function agregarCorridaAVenta() {
+        const inputs = Array.from(document.querySelectorAll('#corridaVentaGrilla .inp-corrida-venta-qty:not(:disabled)'));
+        const seleccionados = inputs
+            .map(inp => ({
+                idVariante: inp.getAttribute('data-variante'),
+                qty: parseInt(inp.value || '0', 10),
+                stock: parseInt(inp.getAttribute('data-stock') || '0', 10),
+                precioBase: parseFloat(inp.getAttribute('data-precio') || '0')
+            }))
+            .filter(x => x.qty > 0);
+
+        const fb = document.getElementById('corridaVentaFeedback');
+        if (seleccionados.length === 0) {
+            fb.className = 'ms-2 text-danger fw-semibold';
+            fb.textContent = 'Ingresa cantidad en al menos una talla con stock.';
+            return;
+        }
+
+        const precioGlobal = parseFloat(document.getElementById('corridaVentaPrecio').value);
+        const tbody = document.getElementById('tbodyVenta');
+        let totalAgregados = 0;
+
+        seleccionados.forEach(item => {
+            const precioFinal = !isNaN(precioGlobal) ? precioGlobal : item.precioBase;
+            const filas = Array.from(tbody.querySelectorAll('tr'));
+
+            let filaExistente = filas.find(f => f.querySelector('.sel-variante').value === item.idVariante);
+            if (filaExistente) {
+                const inpCant = filaExistente.querySelector('.inp-cant');
+                const nuevaCant = Math.min(item.stock, parseInt(inpCant.value || '0', 10) + item.qty);
+                inpCant.value = nuevaCant;
+                if (!isNaN(precioGlobal)) {
+                    filaExistente.querySelector('.inp-precio').value = precioFinal.toFixed(2);
+                }
+            } else {
+                let filaDestino = filas.find(f => !f.querySelector('.sel-variante').value);
+                if (!filaDestino) {
+                    agregarFilaVenta();
+                    filaDestino = tbody.lastElementChild;
+                }
+                const sel = filaDestino.querySelector('.sel-variante');
+                sel.value = item.idVariante;
+                actualizarVarianteVenta(sel);
+                filaDestino.querySelector('.inp-cant').value = Math.min(item.stock, item.qty);
+                filaDestino.querySelector('.inp-precio').value = precioFinal.toFixed(2);
+            }
+            totalAgregados += item.qty;
+        });
+
+        recalcularTotalVenta();
+        inputs.forEach(inp => inp.value = 0);
+        actualizarResumenCorridaVenta();
+        fb.className = 'ms-2 text-success fw-semibold';
+        fb.textContent = `✓ +${totalAgregados} pares agregados a la venta`;
+    }
+
+    // === FUNCIONES DEL MODAL NUEVA VENTA ===
+    function toggleCredito() {
+        const esCredito = document.getElementById('tipoVenta').value === 'CREDITO';
+        document.getElementById('bloqueCredito').classList.toggle('d-none', !esCredito);
+    }
+
+    function actualizarVarianteVenta(selectEl) {
+        const fila = selectEl.closest('tr');
+        const opcion = selectEl.options[selectEl.selectedIndex];
+        const precio = parseFloat(opcion.getAttribute('data-precio') || '0');
+        const img = opcion.getAttribute('data-img') || '';
+        const swatch = opcion.getAttribute('data-swatch') || '';
+        const titulo = opcion.getAttribute('data-titulo') || '';
+
+        fila.querySelector('.inp-precio').value = precio.toFixed(2);
+
+        const cont = fila.querySelector('.cel-preview');
+        const fotoHtml = img
+            ? `<img src="${img}" class="sf-thumb" style="width:40px;height:40px;" alt="${titulo.replace(/"/g, '')}">`
+            : `<span class="sf-thumb-placeholder" style="width:40px;height:40px;"><i class="bi bi-image"></i></span>`;
+        const colorHtml = swatch ? `<span class="sf-swatch" style="${swatch}"></span>` : '';
+        cont.innerHTML = fotoHtml + colorHtml;
+
+        recalcularTotalVenta();
+    }
+
+    function recalcularTotalVenta() {
+        let total = 0;
+        let pares = 0;
+        document.querySelectorAll('#tbodyVenta tr').forEach(fila => {
+            const cant = parseFloat(fila.querySelector('.inp-cant').value || '0');
+            const precio = parseFloat(fila.querySelector('.inp-precio').value || '0');
+            const sub = cant * precio;
+            fila.querySelector('.cel-subtotal').textContent = 'S/ ' + sub.toFixed(2);
+            if (fila.querySelector('.sel-variante').value) {
+                pares += cant;
+                total += sub;
+            }
+        });
+        document.getElementById('totalVenta').textContent = 'S/ ' + total.toFixed(2);
+        document.getElementById('totalParesVenta').textContent = pares + ' pares';
+    }
+
+    function agregarFilaVenta() {
+        const tbody = document.getElementById('tbodyVenta');
+        const nueva = tbody.querySelector('tr').cloneNode(true);
+        nueva.querySelector('.sel-variante').selectedIndex = 0;
+        nueva.querySelector('.inp-cant').value = 1;
+        nueva.querySelector('.inp-precio').value = '0.00';
+        nueva.querySelector('.cel-subtotal').textContent = 'S/ 0.00';
+        nueva.querySelector('.cel-preview').innerHTML = `<span class="sf-thumb-placeholder" style="width:40px;height:40px;"><i class="bi bi-image"></i></span>`;
+        tbody.appendChild(nueva);
+    }
+
+    function quitarFilaVenta(btn) {
+        const tbody = document.getElementById('tbodyVenta');
+        if (tbody.querySelectorAll('tr').length > 1) {
+            btn.closest('tr').remove();
+            recalcularTotalVenta();
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarVentas();
+        recalcularTotalVenta();
+        inicializarCatalogoCorridaVenta();
+        if (tienePedidoOrigen) {
+            new bootstrap.Modal(document.getElementById('modalNuevaVenta')).show();
+        }
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

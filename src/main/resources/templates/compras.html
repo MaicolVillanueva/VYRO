@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Compras y Recepciones')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('compras')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Órdenes de Compra y Recepciones')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- Aviso rápido si hay una orden lista para recibir -->
+            <div th:if="${ordenARecibir != null}"
+                 class="alert alert-warning py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>
+                    <i class="bi bi-box-arrow-in-down me-1"></i>
+                    Recepción abierta para la orden <strong th:text="${ordenARecibir.codigo}"></strong>
+                    (<span th:text="${ordenARecibir.proveedor.razonSocial}"></span>).
+                </span>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-success btn-sm py-0" data-bs-toggle="modal" data-bs-target="#modalRecibirCompra">
+                        Abrir recepción
+                    </button>
+                    <a th:href="@{/compras}" class="btn btn-outline-secondary btn-sm py-0">Cerrar</a>
+                </div>
+            </div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Compras</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntCompVisibles" th:text="${#lists.size(ordenes)}">0</strong> órdenes
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarCompra" placeholder="Buscar por código, proveedor o material..." oninput="filtrarCompras()">
+                    </div>
+
+                    <button type="button" class="btn btn-success px-3 d-flex align-items-center gap-2"
+                            data-bs-toggle="modal" data-bs-target="#modalNuevaCompra">
+                        <i class="bi bi-plus-lg"></i> Nueva Orden
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs DE COMPRAS -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Órdenes por recibir</div>
+                                <div class="fs-4 fw-bold text-warning" th:text="${ordenesPendientes}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-truck"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Total en órdenes activas</div>
+                                <div class="fs-4 fw-bold text-white"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(totalComprado, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-secondary bg-opacity-25 text-light"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-cart-check-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Recepciones registradas</div>
+                                <div class="fs-4 fw-bold text-success" th:text="${totalRecepciones}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-25 text-success"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-box-arrow-in-down"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneOrdenesCompra" type="button">
+                        <i class="bi bi-clipboard-check me-1"></i> Órdenes de Compra
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#paneRecepciones" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Historial de Recepciones
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: ÓRDENES CON PANEL DE FILTROS + TARJETAS -->
+                <div class="tab-pane fade show active" id="paneOrdenesCompra">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="sf-filter-title">Estado de la Orden</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstadoCompra(this)">
+                                        <span>Todas</span>
+                                        <span class="sf-chip-count" id="oc-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="SOLICITADA" onclick="seleccionarEstadoCompra(this)">
+                                        <span>Solicitada</span>
+                                        <span class="sf-chip-count" id="oc-SOLICITADA">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="EN_CAMINO" onclick="seleccionarEstadoCompra(this)">
+                                        <span>En camino</span>
+                                        <span class="sf-chip-count" id="oc-EN_CAMINO">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="RECIBIDA_PARCIAL" onclick="seleccionarEstadoCompra(this)">
+                                        <span>Parcial</span>
+                                        <span class="sf-chip-count" id="oc-RECIBIDA_PARCIAL">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="RECIBIDA" onclick="seleccionarEstadoCompra(this)">
+                                        <span>Recibida</span>
+                                        <span class="sf-chip-count" id="oc-RECIBIDA">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="CANCELADA" onclick="seleccionarEstadoCompra(this)">
+                                        <span>Cancelada</span>
+                                        <span class="sf-chip-count" id="oc-CANCELADA">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Proveedor</div>
+                                    <select id="filtroProveedorCompra" class="form-select form-select-sm" onchange="filtrarCompras()">
+                                        <option value="">Todos los proveedores</option>
+                                        <option th:each="prov : ${proveedores}" th:value="${prov.idProveedor}" th:text="${prov.razonSocial}"></option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Ordenar por</div>
+                                    <select id="ordenCompras" class="form-select form-select-sm" onchange="filtrarCompras()">
+                                        <option value="recientes">Más recientes primero</option>
+                                        <option value="antiguas">Más antiguas primero</option>
+                                        <option value="monto_desc">Mayor monto (S/)</option>
+                                        <option value="monto_asc">Menor monto (S/)</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Monto Total (S/)</div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <input type="number" id="compMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarCompras()">
+                                        </div>
+                                        <div class="col-6">
+                                            <input type="number" id="compMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarCompras()">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosCompras()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE ÓRDENES -->
+                        <div class="col-lg-9">
+                            <div th:if="${#lists.isEmpty(ordenes)}" class="card">
+                                <div class="card-body text-center py-5">
+                                    <i class="bi bi-cart-x fs-1 text-secondary d-block mb-2"></i>
+                                    <div class="fw-semibold mb-1">Aún no hay órdenes de compra registradas</div>
+                                    <div class="small text-secondary mb-3">Genera tu primera orden para abastecer materia prima y controlar entregas parciales.</div>
+                                    <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevaCompra">
+                                        <i class="bi bi-plus-lg me-1"></i> Nueva Orden
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="sinResultadosComp" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No se encontraron órdenes con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaTarjetasCompras" class="sf-stagger">
+                                <div th:each="ord, stat : ${ordenes}"
+                                     th:with="grupoEst=${(ord.estado == 'APROBADA' or ord.estado == 'PEDIDA') ? 'EN_CAMINO' : ord.estado}"
+                                     class="sf-order-card item-compra"
+                                     th:classappend="${ord.estado == 'CANCELADA' ? 'opacity-50' : ''}"
+                                     th:attr="data-est=${grupoEst},
+                                              data-prov=${ord.proveedor.idProveedor},
+                                              data-monto=${ord.total},
+                                              data-idx=${stat.index}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: ICONO + PROVEEDOR + RESUMEN -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                            <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                                 style="width: 54px; height: 54px; border-radius: 13px; font-size: 1.2rem;">
+                                                <i class="bi bi-truck"></i>
+                                            </div>
+
+                                            <div>
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <span class="fw-bold text-warning" th:text="${ord.codigo}"></span>
+                                                    <span class="fw-bold fs-6 text-white" th:text="${ord.proveedor.razonSocial}"></span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                                    <span class="badge"
+                                                          th:classappend="${ord.estado == 'RECIBIDA' ? 'bg-success bg-opacity-25 text-success' :
+                                                                          (ord.estado == 'RECIBIDA_PARCIAL' ? 'bg-info bg-opacity-25 text-info' :
+                                                                          (ord.estado == 'CANCELADA' ? 'bg-danger bg-opacity-25 text-danger' : 'bg-warning bg-opacity-25 text-warning'))}"
+                                                          th:text="${ord.estadoLegible}"></span>
+
+                                                    <span class="badge bg-secondary bg-opacity-25 text-light"
+                                                          th:text="${#lists.size(ord.detalles) + ' insumo(s)'}"></span>
+
+                                                    <span class="text-secondary">
+                                                        <i class="bi bi-calendar3 me-1"></i>
+                                                        <span th:text="${#temporals.format(ord.fechaOrden, 'dd/MM/yyyy HH:mm')}"></span>
+                                                    </span>
+                                                </div>
+
+                                                <!-- Resumen corto de materiales -->
+                                                <div class="small text-secondary mt-1 d-flex flex-wrap gap-3">
+                                                    <span th:each="det, dStat : ${ord.detalles}" th:if="${dStat.index < 2}">
+                                                        <span class="text-light" th:text="${det.material.nombre + ':'}"></span>
+                                                        <strong class="text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 2)}"></strong>
+                                                        <span th:text="${'/' + #numbers.formatDecimal(det.cantidadSolicitada, 1, 2) + ' ' + det.material.unidad.abreviatura}"></span>
+                                                    </span>
+                                                    <span th:if="${#lists.size(ord.detalles) > 2}" class="text-warning"
+                                                          th:text="${'+' + (#lists.size(ord.detalles) - 2) + ' más...'}"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: FECHA ESTIMADA, TOTAL Y ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-4">
+                                            <div class="text-start">
+                                                <div class="sf-metric-label">Entrega est.</div>
+                                                <div class="sf-metric-value fs-6"
+                                                     th:text="${ord.fechaEstimada != null ? #temporals.format(ord.fechaEstimada, 'dd/MM/yyyy') : 'Sin fecha'}"></div>
+                                            </div>
+
+                                            <div class="text-end" style="min-width: 105px;">
+                                                <div class="sf-metric-label">Total orden</div>
+                                                <div class="sf-metric-value text-success"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(ord.total, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-2">
+                                                <a th:if="${ord.puedeRecibir}"
+                                                   th:href="@{/compras(recibir=${ord.idOrdenCompra})}"
+                                                   class="btn btn-success btn-sm px-3" title="Registrar ingreso parcial o total">
+                                                    <i class="bi bi-box-arrow-in-down me-1"></i> Recibir
+                                                </a>
+
+                                                <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                        data-bs-toggle="collapse"
+                                                        th:attr="data-bs-target=${'#detCompra-' + ord.idOrdenCompra}"
+                                                        title="Ver detalle y cambiar estado">
+                                                    <i class="bi bi-three-dots"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- DETALLE DESPLEGABLE -->
+                                    <div class="collapse sf-order-details-collapse" th:id="${'detCompra-' + ord.idOrdenCompra}">
+                                        <div class="row g-3 align-items-start">
+                                            <div class="col-md-8">
+                                                <div class="small fw-semibold text-secondary mb-2">Detalle completo de materiales:</div>
+                                                <div th:each="det : ${ord.detalles}"
+                                                     class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-1 small border-bottom border-secondary border-opacity-10">
+                                                    <div>
+                                                        <span class="fw-semibold text-light" th:text="${det.material.nombre}"></span>
+                                                        <span class="text-secondary"
+                                                              th:text="${' (S/ ' + #numbers.formatDecimal(det.precioUnitario, 1, 2) + ' / ' + det.material.unidad.abreviatura + ')'}"></span>
+                                                    </div>
+                                                    <div>
+                                                        Recibido:
+                                                        <strong class="text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 2)}"></strong>
+                                                        /
+                                                        <strong class="text-light" th:text="${#numbers.formatDecimal(det.cantidadSolicitada, 1, 2) + ' ' + det.material.unidad.abreviatura}"></strong>
+                                                        <span th:if="${det.cantidadPendiente > 0}" class="text-warning ms-2"
+                                                              th:text="${'(Faltan ' + #numbers.formatDecimal(det.cantidadPendiente, 1, 2) + ')'}"></span>
+                                                    </div>
+                                                </div>
+                                                <div th:if="${ord.observacion != null and !#strings.isEmpty(ord.observacion)}"
+                                                     class="small text-warning mt-2">
+                                                    <i class="bi bi-chat-left-text me-1"></i>
+                                                    <span th:text="${ord.observacion}"></span>
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-4" th:if="${ord.puedeRecibir and !ord.tieneRecepciones}">
+                                                <label class="form-label small text-secondary">Actualizar estado manual</label>
+                                                <form th:action="@{/compras/{id}/estado(id=${ord.idOrdenCompra})}" method="post" class="d-flex gap-2">
+                                                    <select name="estado" class="form-select form-select-sm">
+                                                        <option value="SOLICITADA" th:selected="${ord.estado == 'SOLICITADA'}">Solicitada</option>
+                                                        <option value="APROBADA" th:selected="${ord.estado == 'APROBADA'}">Aprobada</option>
+                                                        <option value="PEDIDA" th:selected="${ord.estado == 'PEDIDA'}">Pedida</option>
+                                                        <option value="CANCELADA" th:selected="${ord.estado == 'CANCELADA'}">Cancelada</option>
+                                                    </select>
+                                                    <button type="submit" class="btn btn-primary btn-sm px-3">Guardar</button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: HISTORIAL DE RECEPCIONES -->
+                <div class="tab-pane fade" id="paneRecepciones">
+                    <div class="card">
+                        <div class="card-header fw-semibold">Historial de Recepciones Realizadas</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Orden</th>
+                                    <th>Proveedor</th>
+                                    <th>Guía / Factura</th>
+                                    <th>Materiales Recibidos</th>
+                                    <th>Responsable</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(recepciones)}">
+                                    <td colspan="6" class="text-center text-secondary py-4">Sin recepciones registradas todavía.</td>
+                                </tr>
+                                <tr th:each="rec : ${recepciones}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(rec.fechaRecepcion, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="fw-bold text-warning" th:text="${rec.ordenCompra.codigo}"></td>
+                                    <td class="small fw-semibold" th:text="${rec.ordenCompra.proveedor.razonSocial}"></td>
+                                    <td class="small">
+                                        <div th:text="${rec.numeroDocumento != null and !#strings.isEmpty(rec.numeroDocumento) ? rec.numeroDocumento : '-'}"></div>
+                                        <div class="text-secondary" th:text="${rec.observacion}"></div>
+                                    </td>
+                                    <td class="small">
+                                        <div th:each="dr : ${rec.detalles}" class="text-success fw-semibold"
+                                             th:text="${'+ ' + #numbers.formatDecimal(dr.cantidadRecibida, 1, 2) + ' ' + dr.detalleCompra.material.unidad.abreviatura + ' de ' + dr.detalleCompra.material.nombre}"></div>
+                                    </td>
+                                    <td class="small text-secondary" th:text="${rec.usuario.nombreUsuario}"></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL 1: NUEVA ORDEN DE COMPRA -->
+<div class="modal fade" id="modalNuevaCompra" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-cart-plus-fill text-warning me-2"></i>Nueva Orden de Compra a Proveedor
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/compras/crear}" method="post">
+                <div class="modal-body">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small">Proveedor</label>
+                            <select name="idProveedor" id="selProveedorCompra" class="form-select form-select-sm" required onchange="actualizarTodosPrecios()">
+                                <option value="">-- Selecciona un proveedor --</option>
+                                <option th:each="prov : ${proveedores}" th:value="${prov.idProveedor}"
+                                        th:text="${prov.razonSocial + ' (' + prov.ruc + ')'}"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Fecha estimada de entrega</label>
+                            <input type="date" name="fechaEstimada" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Observación (opcional)</label>
+                            <input type="text" name="observacion" class="form-control form-control-sm"
+                                   placeholder="Ej. Compra urgente para lote de Runner X" maxlength="500">
+                        </div>
+                    </div>
+
+                    <div class="table-responsive mb-2">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                            <tr>
+                                <th style="width: 46%">Material</th>
+                                <th style="width: 16%">Cantidad</th>
+                                <th style="width: 18%">Precio Unit. (S/)</th>
+                                <th style="width: 15%" class="text-end">Subtotal</th>
+                                <th style="width: 5%"></th>
+                            </tr>
+                            </thead>
+                            <tbody id="tbodyCompra">
+                            <tr class="fila-detalle">
+                                <td>
+                                    <select name="materialIds" class="form-select form-select-sm sel-material" required onchange="cargarPrecioMaterial(this)">
+                                        <option value="" data-costo="0">-- Selecciona material --</option>
+                                        <option th:each="mat : ${materiales}" th:value="${mat.idMaterial}"
+                                                th:attr="data-costo=${mat.costoPromedio}"
+                                                th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ')'}"></option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="number" step="0.01" min="0.01" name="cantidades" value="1"
+                                           class="form-control form-control-sm inp-cant" required oninput="recalcularCompra()">
+                                </td>
+                                <td>
+                                    <input type="number" step="0.01" min="0" name="precios" value="0.00"
+                                           class="form-control form-control-sm inp-precio" required oninput="recalcularCompra()">
+                                </td>
+                                <td class="text-end fw-semibold cel-subtotal">S/ 0.00</td>
+                                <td class="text-end">
+                                    <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaCompra(this)">×</button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <button type="button" class="btn btn-outline-info btn-sm" onclick="agregarFilaCompra()">
+                        <i class="bi bi-plus-circle me-1"></i> Agregar otro material
+                    </button>
+                </div>
+
+                <div class="modal-footer border-secondary border-opacity-25 d-flex justify-content-between">
+                    <div class="fs-5 fw-bold">Total: <span id="totalCompra" class="text-success">S/ 0.00</span></div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Orden</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: RECIBIR MATERIAL (PARCIAL O TOTAL) -->
+<div th:if="${ordenARecibir != null}" class="modal fade" id="modalRecibirCompra" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <div>
+                    <h5 class="modal-title fw-bold text-success mb-0">
+                        <i class="bi bi-box-arrow-in-down me-2"></i>
+                        Recibir Material — <span th:text="${ordenARecibir.codigo}"></span>
+                    </h5>
+                    <div class="small text-secondary" th:text="${ordenARecibir.proveedor.razonSocial}"></div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+
+            <form th:action="@{/compras/recibir}" method="post">
+                <input type="hidden" name="idOrdenCompra" th:value="${ordenARecibir.idOrdenCompra}">
+
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small">N° Guía o Factura (opcional)</label>
+                            <input type="text" name="numeroDocumento" class="form-control form-control-sm" placeholder="Ej. F001-00452" maxlength="50">
+                        </div>
+                        <div class="col-md-7">
+                            <label class="form-label small">Observación de la entrega (opcional)</label>
+                            <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Ej. Entrega parcial, saldo llega el viernes" maxlength="500">
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small text-secondary">Indica cuánto ingresó hoy al almacén (puedes dejar en 0 lo que aún no llega):</span>
+                        <button type="button" class="btn btn-outline-info btn-sm py-0" onclick="llenarTodoPendiente()">
+                            Completar todo lo pendiente
+                        </button>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                            <tr>
+                                <th>Material</th>
+                                <th class="text-end">Solicitado</th>
+                                <th class="text-end">Recibido</th>
+                                <th class="text-end">Falta</th>
+                                <th style="width: 155px;">Recibir ahora</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="det : ${ordenARecibir.detalles}">
+                                <td class="small">
+                                    <div class="fw-semibold text-light" th:text="${det.material.nombre}"></div>
+                                    <div class="text-warning" style="font-size: 0.72rem;"
+                                         th:text="${det.material.codigo + ' (' + det.material.unidad.abreviatura + ')'}"></div>
+                                </td>
+                                <td class="text-end small" th:text="${#numbers.formatDecimal(det.cantidadSolicitada, 1, 2)}"></td>
+                                <td class="text-end small text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 2)}"></td>
+                                <td class="text-end fw-bold text-warning" th:text="${#numbers.formatDecimal(det.cantidadPendiente, 1, 2)}"></td>
+                                <td>
+                                    <input type="hidden" name="detalleIds" th:value="${det.idDetalleCompra}">
+                                    <input type="number" step="0.01" min="0"
+                                           th:max="${det.cantidadPendiente}"
+                                           th:disabled="${det.cantidadPendiente == 0}"
+                                           th:attr="data-pendiente=${det.cantidadPendiente}"
+                                           name="cantidadesRecibidas"
+                                           value="0"
+                                           class="form-control form-control-sm inp-recibir">
+                                    <input th:if="${det.cantidadPendiente == 0}" type="hidden" name="cantidadesRecibidas" value="0">
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-secondary border-opacity-25 d-flex justify-content-between">
+                    <span class="small text-secondary">Actualiza stock y costo promedio automáticamente.</span>
+                    <div class="d-flex gap-2">
+                        <a th:href="@{/compras}" class="btn btn-outline-secondary btn-sm px-3">Cancelar</a>
+                        <button type="submit" class="btn btn-success btn-sm px-4">Confirmar Ingreso</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    const preciosProveedor = /*[[${preciosProveedor}]]*/ {};
+    const autoAbrirRecepcion = /*[[${ordenARecibir != null}]]*/ false;
+    let estCompraFiltro = 'TODOS';
+
+    function contarCompras() {
+        const items = document.querySelectorAll('.item-compra');
+        const c = { TODOS: items.length, SOLICITADA: 0, EN_CAMINO: 0, RECIBIDA_PARCIAL: 0, RECIBIDA: 0, CANCELADA: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('oc-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstadoCompra(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estCompraFiltro = btn.getAttribute('data-est');
+        filtrarCompras();
+    }
+
+    function filtrarCompras() {
+        const txt = (document.getElementById('buscarCompra').value || '').trim().toLowerCase();
+        const prov = document.getElementById('filtroProveedorCompra').value;
+        const cMin = parseFloat(document.getElementById('compMin').value);
+        const cMax = parseFloat(document.getElementById('compMax').value);
+        const orden = document.getElementById('ordenCompras').value;
+
+        const cont = document.getElementById('listaTarjetasCompras');
+        const items = Array.from(cont.querySelectorAll('.item-compra'));
+
+        items.sort((a, b) => {
+            const iA = parseInt(a.getAttribute('data-idx') || '0', 10);
+            const iB = parseInt(b.getAttribute('data-idx') || '0', 10);
+            const mA = parseFloat(a.getAttribute('data-monto') || '0');
+            const mB = parseFloat(b.getAttribute('data-monto') || '0');
+            if (orden === 'antiguas') return iB - iA;
+            if (orden === 'monto_desc') return mB - mA;
+            if (orden === 'monto_asc') return mA - mB;
+            return iA - iB;
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            const pr = el.getAttribute('data-prov');
+            const m = parseFloat(el.getAttribute('data-monto') || '0');
+
+            const okEst = (estCompraFiltro === 'TODOS' || est === estCompraFiltro);
+            const okProv = (!prov || pr === prov);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const okMin = (isNaN(cMin) || m >= cMin);
+            const okMax = (isNaN(cMax) || m <= cMax);
+
+            const show = okEst && okProv && okTxt && okMin && okMax;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntCompVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosComp');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosCompras() {
+        document.getElementById('buscarCompra').value = '';
+        document.getElementById('filtroProveedorCompra').value = '';
+        document.getElementById('compMin').value = '';
+        document.getElementById('compMax').value = '';
+        document.getElementById('ordenCompras').value = 'recientes';
+        const btnTodos = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btnTodos) seleccionarEstadoCompra(btnTodos);
+    }
+
+    // Funciones del Modal Nueva Compra
+    function cargarPrecioMaterial(selectEl) {
+        const fila = selectEl.closest('tr');
+        const idProv = document.getElementById('selProveedorCompra').value;
+        const idMat = selectEl.value;
+        const opcion = selectEl.options[selectEl.selectedIndex];
+
+        let precio = parseFloat(opcion.getAttribute('data-costo') || '0');
+        const clave = idProv + '-' + idMat;
+        if (idProv && idMat && preciosProveedor[clave] !== undefined) {
+            precio = parseFloat(preciosProveedor[clave]);
+        }
+        fila.querySelector('.inp-precio').value = precio.toFixed(2);
+        recalcularCompra();
+    }
+
+    function actualizarTodosPrecios() {
+        document.querySelectorAll('#tbodyCompra .sel-material').forEach(sel => {
+            if (sel.value) cargarPrecioMaterial(sel);
+        });
+    }
+
+    function recalcularCompra() {
+        let total = 0;
+        document.querySelectorAll('#tbodyCompra tr').forEach(fila => {
+            const cant = parseFloat(fila.querySelector('.inp-cant').value || '0');
+            const precio = parseFloat(fila.querySelector('.inp-precio').value || '0');
+            const sub = cant * precio;
+            fila.querySelector('.cel-subtotal').textContent = 'S/ ' + sub.toFixed(2);
+            total += sub;
+        });
+        document.getElementById('totalCompra').textContent = 'S/ ' + total.toFixed(2);
+    }
+
+    function agregarFilaCompra() {
+        const tbody = document.getElementById('tbodyCompra');
+        const nueva = tbody.querySelector('tr').cloneNode(true);
+        nueva.querySelector('.sel-material').selectedIndex = 0;
+        nueva.querySelector('.inp-cant').value = 1;
+        nueva.querySelector('.inp-precio').value = '0.00';
+        nueva.querySelector('.cel-subtotal').textContent = 'S/ 0.00';
+        tbody.appendChild(nueva);
+    }
+
+    function quitarFilaCompra(btn) {
+        const tbody = document.getElementById('tbodyCompra');
+        if (tbody.querySelectorAll('tr').length > 1) {
+            btn.closest('tr').remove();
+            recalcularCompra();
+        }
+    }
+
+    function llenarTodoPendiente() {
+        document.querySelectorAll('.inp-recibir:not(:disabled)').forEach(inp => {
+            inp.value = parseFloat(inp.getAttribute('data-pendiente') || '0');
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        contarCompras();
+        if (autoAbrirRecepcion) {
+            const modalRec = document.getElementById('modalRecibirCompra');
+            if (modalRec) new bootstrap.Modal(modalRec).show();
+        }
+    });
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

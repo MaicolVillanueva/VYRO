@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Cobranzas')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('cobranzas')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Cuentas por Cobrar y Estado de Cuenta')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR: TÍTULO, BUSCADOR Y ESTADO DE CUENTA POR CLIENTE -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3">
+                    <h4 class="mb-0 fw-bold">Cobranzas</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntCobVisibles" th:text="${#lists.size(cuentas)}">0</strong> cuentas
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarCobranza" placeholder="Buscar por código de venta o cliente..." oninput="filtrarCobranzas()">
+                    </div>
+
+                    <form th:action="@{/cobranzas}" method="get" class="d-flex align-items-center gap-2">
+                        <select name="clienteId" class="form-select form-select-sm" style="min-width: 230px;" onchange="this.form.submit()">
+                            <option value="">Solo ventas con saldo pendiente</option>
+                            <option th:each="cli : ${clientes}" th:value="${cli.idCliente}"
+                                    th:selected="${clienteFiltro == cli.idCliente}"
+                                    th:text="${'Estado de cuenta: ' + cli.nombreRazonSocial}"></option>
+                        </select>
+                        <a th:if="${clienteFiltro != null}" th:href="@{/cobranzas}" class="btn btn-outline-secondary btn-sm text-nowrap">
+                            Ver todos
+                        </a>
+                    </form>
+                </div>
+            </div>
+
+            <!-- KPIs DE COBRANZA -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-6">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Total por cobrar (en esta vista)</div>
+                                <div class="fs-4 fw-bold text-warning"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(totalPorCobrar, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-wallet2"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Deuda vencida (requiere gestión)</div>
+                                <div class="fs-4 fw-bold text-danger"
+                                     th:text="${'S/ ' + #numbers.formatDecimal(totalVencido, 1, 2)}">S/ 0.00</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-danger bg-opacity-25 text-danger"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-exclamation-octagon-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS: CUENTAS / HISTORIAL DE PAGOS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneCuentas" type="button">
+                        <i class="bi bi-receipt me-1"></i> Cuentas por Cobrar
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link bg-dark text-secondary" data-bs-toggle="pill" data-bs-target="#panePagos" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Historial de Pagos Recibidos
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- PESTAÑA 1: CUENTAS CON PANEL DE FILTROS + TARJETAS -->
+                <div class="tab-pane fade show active" id="paneCuentas">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="sf-filter-title">Estado de la Cuenta</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstadoCob(this)">
+                                        <span>Todas</span>
+                                        <span class="sf-chip-count" id="cb-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="VENCIDO" onclick="seleccionarEstadoCob(this)">
+                                        <span>Vencidas</span>
+                                        <span class="sf-chip-count" id="cb-VENCIDO">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="PENDIENTE" onclick="seleccionarEstadoCob(this)">
+                                        <span>Por vencer</span>
+                                        <span class="sf-chip-count" id="cb-PENDIENTE">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="PAGADO" onclick="seleccionarEstadoCob(this)">
+                                        <span>Pagadas</span>
+                                        <span class="sf-chip-count" id="cb-PAGADO">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Ordenar por</div>
+                                    <select id="ordenCobranzas" class="form-select form-select-sm" onchange="filtrarCobranzas()">
+                                        <option value="recientes">Más recientes primero</option>
+                                        <option value="atraso_desc">Más días de atraso</option>
+                                        <option value="saldo_desc">Mayor saldo pendiente</option>
+                                        <option value="saldo_asc">Menor saldo pendiente</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Saldo Pendiente (S/)</div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <input type="number" id="cobMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarCobranzas()">
+                                        </div>
+                                        <div class="col-6">
+                                            <input type="number" id="cobMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarCobranzas()">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosCobranzas()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE CUENTAS -->
+                        <div class="col-lg-9">
+                            <div th:if="${#lists.isEmpty(cuentas)}" class="card">
+                                <div class="card-body text-center py-5">
+                                    <i class="bi bi-check-circle-fill fs-1 text-success d-block mb-2"></i>
+                                    <div class="fw-semibold mb-1">No hay cuentas pendientes por cobrar</div>
+                                    <div class="small text-secondary">Todas tus ventas activas están al día o selecciona un cliente arriba para ver su historial.</div>
+                                </div>
+                            </div>
+
+                            <div id="sinResultadosCob" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No hay cuentas que coincidan con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaTarjetasCobranzas" class="sf-stagger">
+                                <div th:each="cta, stat : ${cuentas}"
+                                    th:with="grupoEst=${cta.estadoCalculado == 'PAGADO' ? 'PAGADO' : (cta.estadoCalculado == 'VENCIDO' ? 'VENCIDO' : 'PENDIENTE')},
+                                              pctCobrado=${cta.total > 0 ? (cta.totalPagado.doubleValue() >= cta.total.doubleValue() ? 100 : T(java.lang.Math).round((cta.totalPagado.doubleValue() * 100.0) / cta.total.doubleValue())) : 100}"
+                                     class="sf-order-card item-cobranza"
+                                     th:attr="data-est=${grupoEst},
+                                              data-saldo=${cta.saldoPendiente},
+                                              data-atraso=${cta.diasAtraso},
+                                              data-idx=${stat.index}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: AVATAR + INFO CLIENTE/VENTA + PROGRESO -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                            <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                                 style="width: 54px; height: 54px; border-radius: 13px; font-weight: 800; font-size: 1.15rem;"
+                                                 th:text="${cta.cliente.nombreRazonSocial != null and !#strings.isEmpty(cta.cliente.nombreRazonSocial) ? #strings.toUpperCase(#strings.substring(cta.cliente.nombreRazonSocial, 0, 1)) : 'C'}">
+                                                C
+                                            </div>
+
+                                            <div class="flex-grow-1" style="max-width: 390px;">
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <span class="fw-bold text-warning" th:text="${cta.codigo}"></span>
+                                                    <span class="fw-bold fs-6 text-white" th:text="${cta.cliente.nombreRazonSocial}"></span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small mb-2">
+                                                    <span class="badge"
+                                                          th:classappend="${cta.estadoCalculado == 'PAGADO' ? 'bg-success bg-opacity-25 text-success' :
+                                                                          (cta.estadoCalculado == 'VENCIDO' ? 'bg-danger bg-opacity-25 text-danger' : 'bg-warning bg-opacity-25 text-warning')}"
+                                                          th:text="${cta.estadoCalculado}"></span>
+
+                                                    <span th:if="${cta.diasAtraso > 0}" class="badge bg-danger bg-opacity-25 text-danger">
+                                                        <i class="bi bi-clock-fill me-1"></i>
+                                                        <span th:text="${cta.diasAtraso + ' días de atraso'}"></span>
+                                                    </span>
+
+                                                    <span class="text-secondary">
+                                                        Venta: <span th:text="${#temporals.format(cta.fecha, 'dd/MM/yyyy')}"></span>
+                                                    </span>
+
+                                                    <span class="text-secondary" th:if="${cta.fechaVencimiento != null}">
+                                                        • Vence: <strong class="text-light" th:text="${#temporals.format(cta.fechaVencimiento, 'dd/MM/yyyy')}"></strong>
+                                                    </span>
+                                                </div>
+
+                                                <!-- Barra visual de pago -->
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <div class="progress flex-grow-1" style="height: 6px; background: rgba(255,255,255,0.08);">
+                                                        <div class="progress-bar"
+                                                             th:classappend="${cta.estadoCalculado == 'PAGADO' ? 'bg-success' : (cta.estadoCalculado == 'VENCIDO' ? 'bg-danger' : 'bg-warning')}"
+                                                             th:style="${'width: ' + pctCobrado + '%'}"></div>
+                                                    </div>
+                                                    <span class="small text-secondary" style="font-size: 0.72rem;" th:text="${pctCobrado + '% cobrado'}"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: MONTOS Y ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-4">
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Total</div>
+                                                <div class="sf-metric-value fs-6"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(cta.total, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end">
+                                                <div class="sf-metric-label">Pagado</div>
+                                                <div class="sf-metric-value fs-6 text-success"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(cta.totalPagado, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="text-end" style="min-width: 95px;">
+                                                <div class="sf-metric-label">Saldo</div>
+                                                <div class="sf-metric-value"
+                                                     th:classappend="${cta.saldoPendiente > 0 ? 'text-danger' : 'text-secondary'}"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(cta.saldoPendiente, 1, 2)}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-2">
+                                                <button th:if="${cta.saldoPendiente > 0}"
+                                                        type="button" class="btn btn-success btn-sm px-3"
+                                                        th:attr="data-id=${cta.idVenta},
+                                                                 data-codigo=${cta.codigo},
+                                                                 data-cliente=${cta.cliente.nombreRazonSocial},
+                                                                 data-saldo=${cta.saldoPendiente}"
+                                                        onclick="abrirModalAbono(this)">
+                                                    <i class="bi bi-plus-lg me-1"></i> Abonar
+                                                </button>
+                                                <span th:if="${cta.saldoPendiente == 0}" class="badge bg-success bg-opacity-25 text-success px-3 py-2">
+                                                    <i class="bi bi-check2-all me-1"></i> Cancelada
+                                                </span>
+
+                                                <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                        data-bs-toggle="collapse"
+                                                        th:attr="data-bs-target=${'#pagosCta-' + cta.idVenta}"
+                                                        title="Ver historial de abonos de esta venta">
+                                                    <i class="bi bi-three-dots"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- DETALLE DESPLEGABLE: ABONOS DE ESTA VENTA -->
+                                    <div class="collapse sf-order-details-collapse" th:id="${'pagosCta-' + cta.idVenta}">
+                                        <div class="small fw-semibold text-secondary mb-2">Abonos registrados en esta venta:</div>
+                                        <div th:if="${#lists.isEmpty(cta.pagos)}" class="small text-secondary">
+                                            Aún no se han registrado abonos para esta venta.
+                                        </div>
+                                        <div th:each="ab : ${cta.pagos}" class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-1 small border-bottom border-secondary border-opacity-10">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="badge bg-secondary bg-opacity-25 text-light" th:text="${ab.metodoPago}"></span>
+                                                <span class="text-secondary" th:text="${#temporals.format(ab.fecha, 'dd/MM/yyyy HH:mm')}"></span>
+                                                <span th:if="${ab.referencia != null and !#strings.isEmpty(ab.referencia)}"
+                                                      class="text-warning" th:text="${'Ref: ' + ab.referencia}"></span>
+                                                <span th:if="${ab.observacion != null and !#strings.isEmpty(ab.observacion)}"
+                                                      class="text-secondary" th:text="${'— ' + ab.observacion}"></span>
+                                            </div>
+                                            <div class="fw-bold text-success" th:text="${'+ S/ ' + #numbers.formatDecimal(ab.monto, 1, 2)}"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PESTAÑA 2: HISTORIAL GENERAL DE PAGOS RECIBIDOS -->
+                <div class="tab-pane fade" id="panePagos">
+                    <div class="card">
+                        <div class="card-header fw-semibold">Últimos Pagos Recibidos de Clientes</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Venta</th>
+                                    <th>Cliente</th>
+                                    <th>Método</th>
+                                    <th>Referencia</th>
+                                    <th class="text-end">Monto</th>
+                                    <th>Usuario</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(ultimosPagos)}">
+                                    <td colspan="7" class="text-center text-secondary py-4">Sin pagos registrados todavía.</td>
+                                </tr>
+                                <tr th:each="pg : ${ultimosPagos}">
+                                    <td class="small text-secondary" th:text="${#temporals.format(pg.fecha, 'dd/MM/yyyy HH:mm')}"></td>
+                                    <td class="fw-bold text-warning" th:text="${pg.venta.codigo}"></td>
+                                    <td class="fw-semibold" th:text="${pg.venta.cliente.nombreRazonSocial}"></td>
+                                    <td><span class="badge bg-secondary bg-opacity-25 text-light" th:text="${pg.metodoPago}"></span></td>
+                                    <td class="small text-secondary" th:text="${pg.referencia != null and !#strings.isEmpty(pg.referencia) ? pg.referencia : '-'}"></td>
+                                    <td class="text-end fw-bold text-success" th:text="${'S/ ' + #numbers.formatDecimal(pg.monto, 1, 2)}"></td>
+                                    <td class="small text-secondary" th:text="${pg.usuario.nombreUsuario}"></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL: REGISTRAR ABONO -->
+<div class="modal fade" id="modalAbono" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-cash-coin text-success me-2"></i>Registrar Abono de Cliente
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/cobranzas/pagar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idVenta" id="abIdVenta">
+                    <input type="hidden" name="clienteId" th:value="${clienteFiltro}">
+
+                    <div class="p-3 rounded mb-3 d-flex justify-content-between align-items-center"
+                         style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+                        <div>
+                            <div class="fw-bold text-warning small" id="abCodigo">VTA-0001</div>
+                            <div class="fw-semibold" id="abCliente">Cliente</div>
+                        </div>
+                        <div class="text-end">
+                            <div class="small text-secondary">Saldo actual</div>
+                            <div class="fw-bold text-danger fs-5" id="abSaldoLabel">S/ 0.00</div>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Monto a abonar (S/)</label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" step="0.01" min="0.01" name="monto" id="abMonto" class="form-control" required>
+                                <button type="button" class="btn btn-outline-info" onclick="llenarSaldoTotal()" title="Pagar el saldo completo">
+                                    Todo
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Método de pago</label>
+                            <select name="metodoPago" class="form-select form-select-sm" required>
+                                <option value="EFECTIVO">Efectivo</option>
+                                <option value="YAPE">Yape</option>
+                                <option value="PLIN">Plin</option>
+                                <option value="TRANSFERENCIA">Transferencia</option>
+                                <option value="TARJETA">Tarjeta</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Referencia / N° Operación (opcional)</label>
+                        <input type="text" name="referencia" class="form-control form-control-sm" placeholder="Ej. Yape #458912">
+                    </div>
+
+                    <div>
+                        <label class="form-label small">Observación (opcional)</label>
+                        <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Ej. Segundo abono de semana">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Confirmar Abono</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    let estCobFiltro = 'TODOS';
+    let saldoActualModal = 0;
+
+    function contarCobranzas() {
+        const items = document.querySelectorAll('.item-cobranza');
+        const c = { TODOS: items.length, VENCIDO: 0, PENDIENTE: 0, PAGADO: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('cb-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstadoCob(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estCobFiltro = btn.getAttribute('data-est');
+        filtrarCobranzas();
+    }
+
+    function filtrarCobranzas() {
+        const txt = (document.getElementById('buscarCobranza').value || '').trim().toLowerCase();
+        const sMin = parseFloat(document.getElementById('cobMin').value);
+        const sMax = parseFloat(document.getElementById('cobMax').value);
+        const orden = document.getElementById('ordenCobranzas').value;
+
+        const cont = document.getElementById('listaTarjetasCobranzas');
+        const items = Array.from(cont.querySelectorAll('.item-cobranza'));
+
+        items.sort((a, b) => {
+            const iA = parseInt(a.getAttribute('data-idx') || '0', 10);
+            const iB = parseInt(b.getAttribute('data-idx') || '0', 10);
+            const sA = parseFloat(a.getAttribute('data-saldo') || '0');
+            const sB = parseFloat(b.getAttribute('data-saldo') || '0');
+            const aA = parseInt(a.getAttribute('data-atraso') || '0', 10);
+            const aB = parseInt(b.getAttribute('data-atraso') || '0', 10);
+            if (orden === 'atraso_desc') return aB - aA;
+            if (orden === 'saldo_desc') return sB - sA;
+            if (orden === 'saldo_asc') return sA - sB;
+            return iA - iB;
+        });
+        items.forEach(el => cont.appendChild(el));
+
+        let visibles = 0;
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            const s = parseFloat(el.getAttribute('data-saldo') || '0');
+
+            const okEst = (estCobFiltro === 'TODOS' || est === estCobFiltro);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const okMin = (isNaN(sMin) || s >= sMin);
+            const okMax = (isNaN(sMax) || s <= sMax);
+
+            const show = okEst && okTxt && okMin && okMax;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntCobVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosCob');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosCobranzas() {
+        document.getElementById('buscarCobranza').value = '';
+        document.getElementById('cobMin').value = '';
+        document.getElementById('cobMax').value = '';
+        document.getElementById('ordenCobranzas').value = 'recientes';
+        const btnTodos = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btnTodos) seleccionarEstadoCob(btnTodos);
+    }
+
+    function abrirModalAbono(btn) {
+        saldoActualModal = parseFloat(btn.getAttribute('data-saldo') || '0');
+        document.getElementById('abIdVenta').value = btn.getAttribute('data-id');
+        document.getElementById('abCodigo').textContent = btn.getAttribute('data-codigo');
+        document.getElementById('abCliente').textContent = btn.getAttribute('data-cliente');
+        document.getElementById('abSaldoLabel').textContent = 'S/ ' + saldoActualModal.toFixed(2);
+
+        const inpMonto = document.getElementById('abMonto');
+        inpMonto.max = saldoActualModal.toFixed(2);
+        inpMonto.value = saldoActualModal.toFixed(2);
+
+        new bootstrap.Modal(document.getElementById('modalAbono')).show();
+    }
+
+    function llenarSaldoTotal() {
+        document.getElementById('abMonto').value = saldoActualModal.toFixed(2);
+    }
+
+    document.addEventListener('DOMContentLoaded', contarCobranzas);
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

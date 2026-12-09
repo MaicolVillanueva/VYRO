@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es" data-bs-theme="dark">
+<head th:replace="~{fragments/layout :: head('Usuarios, Roles y Auditoría')}"></head>
+<body>
+<div class="sf-wrapper">
+    <div th:replace="~{fragments/layout :: sidebar('usuarios')}"></div>
+
+    <div class="sf-main">
+        <header th:replace="~{fragments/layout :: topbar('Seguridad, Roles y Bitácora del Taller')}"></header>
+
+        <main class="sf-content">
+            <div th:if="${exito}" class="alert alert-success" th:text="${exito}"></div>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+
+            <!-- BARRA SUPERIOR -->
+            <div class="sf-orders-header">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <h4 class="mb-0 fw-bold">Usuarios y Auditoría</h4>
+                    <span class="sf-total-pill">
+                        <strong class="text-light" id="cntUsrVisibles" th:text="${#lists.size(usuarios)}">0</strong> cuentas
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
+                    <div class="sf-orders-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" id="buscarUsuario" placeholder="Buscar por nombre, usuario o correo..." oninput="filtrarUsuarios()">
+                    </div>
+
+                    <button type="button" class="btn btn-success btn-sm px-3 d-flex align-items-center gap-1"
+                            onclick="abrirModalNuevoUsuario()">
+                        <i class="bi bi-person-plus-fill"></i> Nuevo Usuario
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs DE SEGURIDAD -->
+            <div class="row g-3 mb-4 sf-stagger">
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Cuentas activas</div>
+                                <div class="fs-4 fw-bold text-success" th:text="${totalActivos}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-25 text-success"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-person-check-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Roles configurados</div>
+                                <div class="fs-4 fw-bold text-warning" th:text="${#lists.size(roles)}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-25 text-warning"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-shield-lock-fill"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="card sf-kpi-card h-100">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small text-secondary mb-1">Eventos en auditoría</div>
+                                <div class="fs-4 fw-bold text-info" th:text="${#lists.size(eventosAuditoria)}">0</div>
+                            </div>
+                            <div class="d-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-25 text-info"
+                                 style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi bi-journal-check"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑAS -->
+            <ul class="nav nav-pills mb-4 gap-2" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link"
+                            th:classappend="${tabActiva == 'usuarios' ? 'active' : 'bg-dark text-secondary'}"
+                            data-bs-toggle="pill" data-bs-target="#paneUsuarios" type="button">
+                        <i class="bi bi-people-fill me-1"></i> Cuentas de Usuario
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link"
+                            th:classappend="${tabActiva == 'roles' ? 'active' : 'bg-dark text-secondary'}"
+                            data-bs-toggle="pill" data-bs-target="#paneRoles" type="button">
+                        <i class="bi bi-shield-check me-1"></i> Roles y Permisos
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link"
+                            th:classappend="${tabActiva == 'auditoria' ? 'active' : 'bg-dark text-secondary'}"
+                            data-bs-toggle="pill" data-bs-target="#paneAuditoria" type="button">
+                        <i class="bi bi-clock-history me-1"></i> Bitácora de Auditoría
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- ================================================= -->
+                <!-- PESTAÑA 1: CUENTAS DE USUARIO                     -->
+                <!-- ================================================= -->
+                <div class="tab-pane fade"
+                     th:classappend="${tabActiva == 'usuarios' ? 'show active' : ''}"
+                     id="paneUsuarios">
+                    <div class="row g-4">
+                        <!-- PANEL DE FILTROS IZQUIERDO -->
+                        <div class="col-lg-3">
+                            <div class="sf-filter-panel">
+                                <div class="sf-filter-title">Estado de Cuenta</div>
+                                <div class="sf-status-grid">
+                                    <button type="button" class="sf-status-chip active" data-est="TODOS" onclick="seleccionarEstUsr(this)">
+                                        <span>Todos</span>
+                                        <span class="sf-chip-count" id="uf-TODOS">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="ACTIVO" onclick="seleccionarEstUsr(this)">
+                                        <span>Activos</span>
+                                        <span class="sf-chip-count" id="uf-ACTIVO">0</span>
+                                    </button>
+                                    <button type="button" class="sf-status-chip" data-est="INACTIVO" onclick="seleccionarEstUsr(this)">
+                                        <span>Inactivos</span>
+                                        <span class="sf-chip-count" id="uf-INACTIVO">0</span>
+                                    </button>
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Filtrar por Rol</div>
+                                    <select id="filtroRolUsr" class="form-select form-select-sm" onchange="filtrarUsuarios()">
+                                        <option value="">Todos los roles</option>
+                                        <option th:each="rl : ${roles}" th:value="${rl.idRol}" th:text="${rl.nombre}"></option>
+                                    </select>
+                                </div>
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="limpiarFiltrosUsr()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Limpiar filtros
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TARJETAS HORIZONTALES DE USUARIOS -->
+                        <div class="col-lg-9">
+                            <div id="sinResultadosUsr" class="card d-none">
+                                <div class="card-body text-center text-secondary py-4">
+                                    No se encontraron usuarios con esos filtros.
+                                </div>
+                            </div>
+
+                            <div id="listaUsuarios" class="sf-stagger">
+                                <div th:each="usr : ${usuarios}"
+                                     class="sf-order-card item-usuario"
+                                     th:classappend="${!usr.estado ? 'opacity-50' : ''}"
+                                     th:attr="data-est=${usr.estado ? 'ACTIVO' : 'INACTIVO'},
+                                              data-rol=${usr.rol.idRol}">
+
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                                        <!-- IZQUIERDA: AVATAR + DATOS -->
+                                        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+                                            <div class="sf-order-thumb-box sf-order-thumb-empty"
+                                                 style="width: 54px; height: 54px; border-radius: 14px; font-weight: 800; font-size: 1.2rem;"
+                                                 th:text="${usr.nombres != null and !#strings.isEmpty(usr.nombres) ? #strings.toUpperCase(#strings.substring(usr.nombres, 0, 1)) : 'U'}">U</div>
+
+                                            <div>
+                                                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                                    <span class="fw-bold fs-6 text-white" th:text="${usr.nombres + ' ' + usr.apellidos}"></span>
+                                                    <span class="small text-warning fw-semibold" th:text="${'@' + usr.nombreUsuario}"></span>
+                                                    <span th:if="${usr.estado}" class="badge bg-success bg-opacity-25 text-success">Activo</span>
+                                                    <span th:unless="${usr.estado}" class="badge bg-secondary bg-opacity-25 text-secondary">Inactivo</span>
+                                                </div>
+
+                                                <div class="d-flex align-items-center flex-wrap gap-2 small">
+                                                    <span class="badge"
+                                                          th:classappend="${usr.rol.nombre == 'ADMINISTRADOR' ? 'bg-warning bg-opacity-25 text-warning' :
+                                                                          (usr.rol.nombre == 'VENTAS' ? 'bg-success bg-opacity-25 text-success' :
+                                                                          (usr.rol.nombre == 'PRODUCCION' ? 'bg-info bg-opacity-25 text-info' : 'bg-secondary bg-opacity-25 text-light'))}"
+                                                          th:text="${usr.rol.nombre}"></span>
+
+                                                    <span class="text-secondary">
+                                                        <i class="bi bi-envelope me-1"></i><span th:text="${usr.correo}"></span>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- DERECHA: ÚLTIMO ACCESO + ACCIONES -->
+                                        <div class="d-flex align-items-center flex-wrap gap-3">
+                                            <div class="text-end d-none d-md-block">
+                                                <div class="sf-metric-label">Último acceso</div>
+                                                <div class="small text-secondary"
+                                                     th:text="${usr.ultimoAcceso != null ? #temporals.format(usr.ultimoAcceso, 'dd/MM/yyyy HH:mm') : 'Sin ingresos'}"></div>
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-2">
+                                                <button type="button" class="btn btn-outline-info btn-sm"
+                                                        th:attr="data-id=${usr.idUsuario},
+                                                                 data-user=${usr.nombreUsuario}"
+                                                        onclick="abrirModalPassword(this)"
+                                                        title="Restablecer contraseña">
+                                                    <i class="bi bi-key-fill me-1"></i> Clave
+                                                </button>
+
+                                                <button type="button" class="btn btn-primary btn-sm"
+                                                        th:attr="data-id=${usr.idUsuario},
+                                                                 data-rol=${usr.rol.idRol},
+                                                                 data-nom=${usr.nombres},
+                                                                 data-ape=${usr.apellidos},
+                                                                 data-cor=${usr.correo},
+                                                                 data-usr=${usr.nombreUsuario}"
+                                                        onclick="abrirModalEditarUsuario(this)"
+                                                        title="Editar cuenta o cambiar rol">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+
+                                                <form th:action="@{/usuarios/{id}/estado(id=${usr.idUsuario})}" method="post" class="d-inline">
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm"
+                                                            th:title="${usr.estado ? 'Desactivar cuenta' : 'Activar cuenta'}">
+                                                        <i class="bi" th:classappend="${usr.estado ? 'bi-person-slash' : 'bi-person-check'}"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ================================================= -->
+                <!-- PESTAÑA 2: ROLES Y MATRIZ DE PERMISOS             -->
+                <!-- ================================================= -->
+                <div class="tab-pane fade"
+                     th:classappend="${tabActiva == 'roles' ? 'show active' : ''}"
+                     id="paneRoles">
+
+                    <div class="row g-3 mb-4 sf-stagger">
+                        <div th:each="rl : ${roles}" class="col-md-6 col-xl-4">
+                            <div class="sf-order-card h-100 mb-0 d-flex flex-column justify-content-between gap-3">
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="badge bg-warning bg-opacity-25 text-warning px-2 py-1" th:text="${rl.nombre}"></span>
+                                        <span class="small text-secondary">
+                                            <strong class="text-white" th:text="${conteoRoles[rl.idRol] != null ? conteoRoles[rl.idRol] : 0}">0</strong> usuario(s)
+                                        </span>
+                                    </div>
+                                    <div class="small text-secondary" th:text="${rl.descripcion != null ? rl.descripcion : 'Sin descripción'}"></div>
+                                </div>
+
+                                <div class="pt-2 border-top border-secondary border-opacity-25 text-end">
+                                    <button type="button" class="btn btn-outline-info btn-sm py-0 px-2"
+                                            th:attr="data-id=${rl.idRol},
+                                                     data-nom=${rl.nombre},
+                                                     data-desc=${rl.descripcion != null ? rl.descripcion : ''}"
+                                            onclick="abrirModalRol(this)">
+                                        <i class="bi bi-pencil me-1"></i> Editar descripción
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Matriz de Permisos por Módulo -->
+                    <div class="card">
+                        <div class="card-header fw-semibold">
+                            <i class="bi bi-table text-warning me-2"></i>Matriz de Accesos Activos en VYRO
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm mb-0 align-middle text-center">
+                                <thead>
+                                <tr>
+                                    <th class="text-start">Módulo</th>
+                                    <th>Administrador</th>
+                                    <th>Ventas</th>
+                                    <th>Producción</th>
+                                    <th>Almacén</th>
+                                    <th>Administrativo</th>
+                                </tr>
+                                </thead>
+                                <tbody class="small">
+                                <tr>
+                                    <td class="text-start fw-semibold">Zapatillas y Stock</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td><span class="badge bg-info bg-opacity-25 text-info">Consulta</span></td>
+                                    <td><span class="badge bg-info bg-opacity-25 text-info">Consulta</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td class="text-secondary">—</td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Clientes, Ventas y Cobranzas</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td class="text-secondary">—</td>
+                                    <td class="text-secondary">—</td>
+                                    <td class="text-secondary">—</td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Pedidos</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td><span class="badge bg-info bg-opacity-25 text-info">Consulta</span></td>
+                                    <td><span class="badge bg-info bg-opacity-25 text-info">Consulta</span></td>
+                                    <td class="text-secondary">—</td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Materiales y Compras</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td class="text-secondary">—</td>
+                                    <td><span class="badge bg-info bg-opacity-25 text-info">Solo Materiales</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td class="text-secondary">—</td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Costeo por Par y Producción</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td class="text-secondary">—</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td><span class="badge bg-info bg-opacity-25 text-info">Solo Costeo</span></td>
+                                    <td class="text-secondary">—</td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Trabajadores y Destajo / Pagos</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td class="text-secondary">—</td>
+                                    <td><span class="badge bg-warning bg-opacity-25 text-warning">Solo Destajo</span></td>
+                                    <td class="text-secondary">—</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Metas Comerciales</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Total</span></td>
+                                    <td><span class="badge bg-info bg-opacity-25 text-info">Consulta</span></td>
+                                    <td class="text-secondary">—</td>
+                                    <td class="text-secondary">—</td>
+                                    <td class="text-secondary">—</td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Inicio, Reportes y Asistente IA</td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Acceso</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Acceso</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Acceso</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Acceso</span></td>
+                                    <td><span class="badge bg-success bg-opacity-25 text-success">Acceso</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Usuarios y Auditoría</td>
+                                    <td><span class="badge bg-warning bg-opacity-25 text-warning">Exclusivo</span></td>
+                                    <td class="text-secondary">—</td>
+                                    <td class="text-secondary">—</td>
+                                    <td class="text-secondary">—</td>
+                                    <td class="text-secondary">—</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ================================================= -->
+                <!-- PESTAÑA 3: BITÁCORA DE AUDITORÍA                  -->
+                <!-- ================================================= -->
+                <div class="tab-pane fade"
+                     th:classappend="${tabActiva == 'auditoria' ? 'show active' : ''}"
+                     id="paneAuditoria">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span class="fw-semibold">Últimos 100 Eventos Auditados</span>
+                            <div class="d-flex align-items-center flex-wrap gap-2">
+                                <select id="filtroModuloAud" class="form-select form-select-sm" style="width: 175px;" onchange="filtrarAuditoria()">
+                                    <option value="">Todos los módulos</option>
+                                    <option value="SEGURIDAD">Seguridad</option>
+                                    <option value="ZAPATILLAS_STOCK">Zapatillas y Stock</option>
+                                    <option value="CLIENTES">Clientes</option>
+                                    <option value="PEDIDOS">Pedidos</option>
+                                    <option value="VENTAS">Ventas</option>
+                                    <option value="COBRANZAS">Cobranzas</option>
+                                    <option value="MATERIALES">Materiales</option>
+                                    <option value="COMPRAS">Compras</option>
+                                    <option value="COSTEO_PAR">Costeo por Par</option>
+                                    <option value="PRODUCCION">Producción</option>
+                                    <option value="TRABAJADORES">Trabajadores</option>
+                                    <option value="DESTAJO_PAGOS">Destajo y Pagos</option>
+                                    <option value="METAS">Metas</option>
+                                </select>
+                                <input type="text" id="buscarAuditoria" class="form-control form-control-sm"
+                                       style="width: 210px;" placeholder="Filtrar usuario o detalle..." oninput="filtrarAuditoria()">
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0 align-middle">
+                                <thead>
+                                <tr>
+                                    <th>Fecha y Hora</th>
+                                    <th>Usuario</th>
+                                    <th>Módulo</th>
+                                    <th>Acción</th>
+                                    <th>Detalle del Cambio</th>
+                                    <th>IP</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(eventosAuditoria)}">
+                                    <td colspan="6" class="text-center text-secondary py-4">
+                                        Aún no hay eventos registrados. Al realizar operaciones o iniciar sesión aparecerán aquí.
+                                    </td>
+                                </tr>
+                                <tr th:each="ev : ${eventosAuditoria}"
+                                    class="fila-auditoria"
+                                    th:attr="data-modulo=${ev.modulo}">
+                                    <td class="small text-secondary text-nowrap"
+                                        th:text="${#temporals.format(ev.fecha, 'dd/MM/yyyy HH:mm:ss')}"></td>
+                                    <td class="small fw-semibold text-white"
+                                        th:text="${ev.usuario != null ? ev.usuario.nombreUsuario : 'Sistema'}"></td>
+                                    <td>
+                                        <span class="badge bg-warning bg-opacity-25 text-warning"
+                                              th:text="${#strings.replace(ev.modulo, '_', ' ')}"></span>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-secondary bg-opacity-25 text-light"
+                                              th:text="${#strings.replace(ev.accion, '_', ' ')}"></span>
+                                    </td>
+                                    <td class="small" style="max-width: 360px;">
+                                        <div th:if="${ev.valorAnterior != null}" class="text-secondary">
+                                            <span class="text-danger">Ant:</span> <span th:text="${ev.valorAnterior}"></span>
+                                        </div>
+                                        <div th:if="${ev.valorNuevo != null}" class="text-light text-truncate" th:title="${ev.valorNuevo}"
+                                             th:text="${ev.valorNuevo}"></div>
+                                    </td>
+                                    <td class="small text-secondary text-nowrap"
+                                        th:text="${ev.ipOrigen != null ? ev.ipOrigen : '-'}"></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL 1: CREAR / EDITAR USUARIO -->
+<div class="modal fade" id="modalUsuario" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold" id="tituloModalUsuario">
+                    <i class="bi bi-person-plus-fill text-warning me-2"></i>Nuevo Usuario
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/usuarios/guardar}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idUsuario" id="usrId">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Nombres</label>
+                            <input type="text" name="nombres" id="usrNombres" class="form-control form-control-sm" required maxlength="100">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Apellidos</label>
+                            <input type="text" name="apellidos" id="usrApellidos" class="form-control form-control-sm" required maxlength="100">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Nombre de usuario</label>
+                            <input type="text" name="nombreUsuario" id="usrUsername" class="form-control form-control-sm"
+                                   placeholder="Ej. ventas1" required maxlength="50">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Rol asignado</label>
+                            <select name="idRol" id="usrRol" class="form-select form-select-sm" required>
+                                <option th:each="rl : ${roles}" th:value="${rl.idRol}" th:text="${rl.nombre}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small">Correo electrónico</label>
+                        <input type="email" name="correo" id="usrCorreo" class="form-control form-control-sm"
+                               placeholder="usuario@vyro.local" required maxlength="150">
+                    </div>
+
+                    <div>
+                        <label class="form-label small" id="lblPasswordUsr">Contraseña inicial (mín. 6 caracteres)</label>
+                        <input type="password" name="password" id="usrPassword" class="form-control form-control-sm" minlength="6" autocomplete="new-password">
+                        <div class="form-text" id="helpPasswordUsr">El usuario podrá ingresar inmediatamente con esta clave.</div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar Cuenta</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: CAMBIAR CONTRASEÑA -->
+<div class="modal fade" id="modalPassword" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(245,158,11,0.3); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-key-fill text-warning me-2"></i>Restablecer Contraseña
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/usuarios/password}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idUsuario" id="pwdUsrId">
+                    <div class="p-2 px-3 rounded mb-3 small text-warning fw-semibold"
+                         style="background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.25);">
+                        Cuenta seleccionada: <span id="pwdUsrLabel">@usuario</span>
+                    </div>
+                    <div>
+                        <label class="form-label small">Nueva contraseña (mínimo 6 caracteres)</label>
+                        <input type="password" name="nuevaPassword" id="pwdNueva" class="form-control form-control-sm"
+                               minlength="6" required autocomplete="new-password">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Actualizar Clave</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 3: EDITAR DESCRIPCIÓN DE ROL -->
+<div class="modal fade" id="modalRol" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-shield-check text-warning me-2"></i>Editar Rol: <span id="rolNomLabel"></span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/usuarios/roles/descripcion}" method="post">
+                <div class="modal-body">
+                    <input type="hidden" name="idRol" id="rolEditId">
+                    <div>
+                        <label class="form-label small">Descripción de responsabilidades</label>
+                        <input type="text" name="descripcion" id="rolEditDesc" class="form-control form-control-sm" maxlength="200">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    let estUsrFiltro = 'TODOS';
+
+    function contarUsuarios() {
+        const items = document.querySelectorAll('.item-usuario');
+        const c = { TODOS: items.length, ACTIVO: 0, INACTIVO: 0 };
+        items.forEach(el => {
+            const est = el.getAttribute('data-est');
+            if (c[est] !== undefined) c[est]++;
+        });
+        Object.keys(c).forEach(k => {
+            const b = document.getElementById('uf-' + k);
+            if (b) b.textContent = c[k];
+        });
+    }
+
+    function seleccionarEstUsr(btn) {
+        document.querySelectorAll('.sf-status-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        estUsrFiltro = btn.getAttribute('data-est');
+        filtrarUsuarios();
+    }
+
+    function filtrarUsuarios() {
+        const txt = (document.getElementById('buscarUsuario').value || '').trim().toLowerCase();
+        const rol = document.getElementById('filtroRolUsr').value;
+        const items = document.querySelectorAll('.item-usuario');
+        let visibles = 0;
+
+        items.forEach(el => {
+            const okEst = (estUsrFiltro === 'TODOS' || el.getAttribute('data-est') === estUsrFiltro);
+            const okRol = (!rol || el.getAttribute('data-rol') === rol);
+            const okTxt = (!txt || el.textContent.toLowerCase().includes(txt));
+            const show = okEst && okRol && okTxt;
+            el.style.display = show ? '' : 'none';
+            if (show) visibles++;
+        });
+
+        document.getElementById('cntUsrVisibles').textContent = visibles;
+        const sinRes = document.getElementById('sinResultadosUsr');
+        if (sinRes) sinRes.classList.toggle('d-none', visibles > 0 || items.length === 0);
+    }
+
+    function limpiarFiltrosUsr() {
+        document.getElementById('buscarUsuario').value = '';
+        document.getElementById('filtroRolUsr').value = '';
+        const btn = document.querySelector('.sf-status-chip[data-est="TODOS"]');
+        if (btn) seleccionarEstUsr(btn);
+    }
+
+    function filtrarAuditoria() {
+        const modSel = document.getElementById('filtroModuloAud').value;
+        const txt = (document.getElementById('buscarAuditoria').value || '').trim().toLowerCase();
+        document.querySelectorAll('.fila-auditoria').forEach(fila => {
+            const okMod = (!modSel || fila.getAttribute('data-modulo') === modSel);
+            const okTxt = (!txt || fila.textContent.toLowerCase().includes(txt));
+            fila.style.display = (okMod && okTxt) ? '' : 'none';
+        });
+    }
+
+    function abrirModalNuevoUsuario() {
+        document.getElementById('tituloModalUsuario').innerHTML = '<i class="bi bi-person-plus-fill text-warning me-2"></i>Nuevo Usuario';
+        document.getElementById('usrId').value = '';
+        document.getElementById('usrNombres').value = '';
+        document.getElementById('usrApellidos').value = '';
+        document.getElementById('usrUsername').value = '';
+        document.getElementById('usrCorreo').value = '';
+        document.getElementById('usrRol').selectedIndex = 0;
+
+        const inpPwd = document.getElementById('usrPassword');
+        inpPwd.value = '';
+        inpPwd.required = true;
+        document.getElementById('lblPasswordUsr').textContent = 'Contraseña inicial (mín. 6 caracteres)';
+        document.getElementById('helpPasswordUsr').textContent = 'El usuario podrá ingresar inmediatamente con esta clave.';
+        new bootstrap.Modal(document.getElementById('modalUsuario')).show();
+    }
+
+    function abrirModalEditarUsuario(btn) {
+        document.getElementById('tituloModalUsuario').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Usuario';
+        document.getElementById('usrId').value = btn.getAttribute('data-id');
+        document.getElementById('usrRol').value = btn.getAttribute('data-rol');
+        document.getElementById('usrNombres').value = btn.getAttribute('data-nom');
+        document.getElementById('usrApellidos').value = btn.getAttribute('data-ape');
+        document.getElementById('usrCorreo').value = btn.getAttribute('data-cor');
+        document.getElementById('usrUsername').value = btn.getAttribute('data-usr');
+
+        const inpPwd = document.getElementById('usrPassword');
+        inpPwd.value = '';
+        inpPwd.required = false;
+        document.getElementById('lblPasswordUsr').textContent = 'Nueva contraseña (opcional)';
+        document.getElementById('helpPasswordUsr').textContent = 'Déjalo vacío si no deseas cambiar la clave actual.';
+        new bootstrap.Modal(document.getElementById('modalUsuario')).show();
+    }
+
+    function abrirModalPassword(btn) {
+        document.getElementById('pwdUsrId').value = btn.getAttribute('data-id');
+        document.getElementById('pwdUsrLabel').textContent = '@' + btn.getAttribute('data-user');
+        document.getElementById('pwdNueva').value = '';
+        new bootstrap.Modal(document.getElementById('modalPassword')).show();
+    }
+
+    function abrirModalRol(btn) {
+        document.getElementById('rolEditId').value = btn.getAttribute('data-id');
+        document.getElementById('rolNomLabel').textContent = btn.getAttribute('data-nom');
+        document.getElementById('rolEditDesc').value = btn.getAttribute('data-desc');
+        new bootstrap.Modal(document.getElementById('modalRol')).show();
+    }
+
+    document.addEventListener('DOMContentLoaded', contarUsuarios);
+</script>
+<div th:replace="~{fragments/layout :: scripts}"></div>
+</body>
+</html>

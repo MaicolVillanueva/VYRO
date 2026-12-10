@@ -19,13 +19,13 @@ public class DetalleOrdenCompra {
     @JoinColumn(name = "id_material", nullable = false)
     private Material material;
 
-    @Column(name = "cantidad_solicitada", nullable = false, precision = 18, scale = 4)
+    @Column(name = "cantidad_solicitada", nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidadSolicitada;
 
-    @Column(name = "cantidad_recibida", nullable = false, precision = 18, scale = 4)
+    @Column(name = "cantidad_recibida", nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidadRecibida = BigDecimal.ZERO;
 
-    @Column(name = "precio_unitario", nullable = false, precision = 18, scale = 4)
+    @Column(name = "precio_unitario", nullable = false, precision = 18, scale = 8)
     private BigDecimal precioUnitario = BigDecimal.ZERO;
 
     @Column(nullable = false, precision = 18, scale = 2)

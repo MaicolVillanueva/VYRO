@@ -23,14 +23,20 @@ public class MovimientoMaterial {
     @Column(name = "tipo_movimiento", nullable = false, length = 30)
     private String tipoMovimiento;
 
-    @Column(nullable = false, precision = 18, scale = 4)
+    @Column(nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidad;
 
-    @Column(name = "stock_anterior", nullable = false, precision = 18, scale = 4)
+    @Column(name = "stock_anterior", nullable = false, precision = 18, scale = 8)
     private BigDecimal stockAnterior;
 
-    @Column(name = "stock_nuevo", nullable = false, precision = 18, scale = 4)
+    @Column(name = "stock_nuevo", nullable = false, precision = 18, scale = 8)
     private BigDecimal stockNuevo;
+
+    @Column(name = "costo_unitario", nullable = false, precision = 18, scale = 8)
+    private BigDecimal costoUnitario = BigDecimal.ZERO;
+
+    @Column(name = "costo_total", nullable = false, precision = 18, scale = 2)
+    private BigDecimal costoTotal = BigDecimal.ZERO;
 
     @Column(length = 250)
     private String motivo;
@@ -57,6 +63,10 @@ public class MovimientoMaterial {
     public void setStockAnterior(BigDecimal stockAnterior) { this.stockAnterior = stockAnterior; }
     public BigDecimal getStockNuevo() { return stockNuevo; }
     public void setStockNuevo(BigDecimal stockNuevo) { this.stockNuevo = stockNuevo; }
+    public BigDecimal getCostoUnitario() { return costoUnitario; }
+    public void setCostoUnitario(BigDecimal costoUnitario) { this.costoUnitario = costoUnitario; }
+    public BigDecimal getCostoTotal() { return costoTotal; }
+    public void setCostoTotal(BigDecimal costoTotal) { this.costoTotal = costoTotal; }
     public String getMotivo() { return motivo; }
     public void setMotivo(String motivo) { this.motivo = motivo; }
     public String getTipoReferencia() { return tipoReferencia; }
@@ -73,8 +83,10 @@ public class MovimientoMaterial {
         return switch (tipoMovimiento) {
             case "ENTRADA_COMPRA" -> "Compra de material";
             case "ENTRADA_AJUSTE" -> "Stock inicial / Ajuste (+)";
-            case "SALIDA_PRODUCCION" -> "Usado en el taller";
-            case "SALIDA_AJUSTE" -> "Merma / Daño (-)";
+            case "ENTRADA_DEVOLUCION_PRODUCCION" -> "Devolucion desde produccion";
+            case "SALIDA_PRODUCCION" -> "Entregado a produccion";
+            case "SALIDA_PRODUCCION_ADICIONAL" -> "Consumo adicional de produccion";
+            case "SALIDA_AJUSTE" -> "Merma / Dano (-)";
             default -> tipoMovimiento.replace("_", " ");
         };
     }

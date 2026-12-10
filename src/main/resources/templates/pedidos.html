@@ -265,7 +265,10 @@
                                             <span class="sf-swatch" th:style="${det.variante.color.estiloSwatch}"></span>
                                             <span class="fw-semibold" th:text="${det.cantidad + 'x'}"></span>
                                             <span th:text="${det.variante.modelo.nombre + ' T' + det.variante.talla.nombre + ' ' + det.variante.color.nombre}"></span>
-                                            <span class="text-secondary" th:text="${'(S/ ' + #numbers.formatDecimal(det.precioUnitario, 1, 2) + ' c/u)'}"></span>
+                                            <span class="text-secondary"
+                                                  th:text="${'S/ ' + #numbers.formatDecimal(det.precioOriginalEfectivo, 1, 2) + ' / ' + det.basePrecioLegible}"></span>
+                                            <span th:if="${det.basePrecio == 'DOCENA'}" class="text-secondary"
+                                                  th:text="${'(equiv. S/ ' + #numbers.formatDecimal(det.precioUnitario, 1, 2) + ' / par)'}"></span>
                                         </div>
                                         <div th:if="${p.observacion != null and !#strings.isEmpty(p.observacion)}" class="small text-warning mt-2">
                                             <i class="bi bi-chat-left-text me-1"></i>
@@ -385,11 +388,11 @@
                         <table class="table table-sm align-middle" id="tablaDetalles">
                             <thead>
                             <tr>
-                                <th style="width: 9%">Vista</th>
-                                <th style="width: 44%">Zapatilla (Modelo / Talla / Color / Stock)</th>
-                                <th style="width: 12%">Pares</th>
-                                <th style="width: 16%">Precio Unit. (S/)</th>
-                                <th style="width: 14%" class="text-end">Subtotal</th>
+                                <th style="width: 8%">Vista</th>
+                                <th style="width: 38%">Zapatilla (Modelo / Talla / Color / Stock)</th>
+                                <th style="width: 10%">Pares</th>
+                                <th style="width: 24%">Precio (S/) / base</th>
+                                <th style="width: 15%" class="text-end">Subtotal</th>
                                 <th style="width: 5%"></th>
                             </tr>
                             </thead>
@@ -425,8 +428,15 @@
                                            class="form-control form-control-sm inp-cant" required oninput="recalcularTotal()">
                                 </td>
                                 <td>
-                                    <input type="number" name="precios" step="0.01" min="0" value="0.00"
-                                           class="form-control form-control-sm inp-precio" required oninput="recalcularTotal()">
+                                    <div class="input-group input-group-sm">
+                                        <input type="number" name="precios" step="0.01" min="0" value="0.00"
+                                               class="form-control form-control-sm inp-precio" required oninput="recalcularTotal()">
+                                        <select name="basesPrecio" class="form-select form-select-sm sel-base-precio"
+                                                style="max-width: 86px;" onchange="recalcularTotal()">
+                                            <option value="PAR">/ par</option>
+                                            <option value="DOCENA">/ docena</option>
+                                        </select>
+                                    </div>
                                 </td>
                                 <td class="text-end fw-semibold cel-subtotal">S/ 0.00</td>
                                 <td class="text-end">
@@ -736,6 +746,8 @@
             if (filaExistente) {
                 const inpCant = filaExistente.querySelector('.inp-cant');
                 inpCant.value = parseInt(inpCant.value || '0', 10) + item.qty;
+                const baseSelExistente = filaExistente.querySelector('.sel-base-precio');
+                if (baseSelExistente) baseSelExistente.value = 'PAR';
                 if (!isNaN(precioGlobal)) {
                     filaExistente.querySelector('.inp-precio').value = precioFinal.toFixed(2);
                 }
@@ -772,6 +784,8 @@
         const titulo = opcion.getAttribute('data-titulo') || '';
 
         fila.querySelector('.inp-precio').value = precio.toFixed(2);
+        const baseSel = fila.querySelector('.sel-base-precio');
+        if (baseSel) baseSel.value = 'PAR';
 
         const cont = fila.querySelector('.cel-preview');
         const fotoHtml = img
@@ -783,13 +797,18 @@
         recalcularTotal();
     }
 
+    function precioPorParFila(fila) {
+        const precio = parseFloat(fila.querySelector('.inp-precio').value || '0');
+        const base = (fila.querySelector('.sel-base-precio')?.value || 'PAR').toUpperCase();
+        return base === 'DOCENA' ? precio / 12 : precio;
+    }
+
     function recalcularTotal() {
         let total = 0;
         let pares = 0;
         document.querySelectorAll('#tbodyDetalles tr').forEach(fila => {
             const cant = parseFloat(fila.querySelector('.inp-cant').value || '0');
-            const precio = parseFloat(fila.querySelector('.inp-precio').value || '0');
-            const sub = cant * precio;
+            const sub = cant * precioPorParFila(fila);
             fila.querySelector('.cel-subtotal').textContent = 'S/ ' + sub.toFixed(2);
             if (fila.querySelector('.sel-variante').value) {
                 pares += cant;
@@ -806,6 +825,8 @@
         nueva.querySelector('.sel-variante').selectedIndex = 0;
         nueva.querySelector('.inp-cant').value = 1;
         nueva.querySelector('.inp-precio').value = '0.00';
+        const baseSel = nueva.querySelector('.sel-base-precio');
+        if (baseSel) baseSel.value = 'PAR';
         nueva.querySelector('.cel-subtotal').textContent = 'S/ 0.00';
         nueva.querySelector('.cel-preview').innerHTML = `<span class="sf-thumb-placeholder" style="width:40px;height:40px;"><i class="bi bi-image"></i></span>`;
         tbody.appendChild(nueva);

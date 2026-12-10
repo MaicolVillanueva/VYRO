@@ -19,7 +19,7 @@ public class DetalleRecepcion {
     @JoinColumn(name = "id_detalle_compra", nullable = false)
     private DetalleOrdenCompra detalleCompra;
 
-    @Column(name = "cantidad_recibida", nullable = false, precision = 18, scale = 4)
+    @Column(name = "cantidad_recibida", nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidadRecibida;
 
     public Integer getIdDetalleRecepcion() { return idDetalleRecepcion; }

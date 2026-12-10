@@ -2,11 +2,12 @@ package com.vyro.app.service;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
+import com.vyro.app.util.CalculadoraConsumo;
+import com.vyro.app.util.ResultadoConfirmacionConsumo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -68,12 +69,18 @@ public class ProduccionService {
         return ordenRepo.findAllByOrderByFechaCreacionDesc();
     }
 
+    @Transactional(readOnly = true)
     public List<LoteProduccion> listarLotes() {
-        return loteRepo.findAllByOrderByIdLoteDesc();
+        List<LoteProduccion> lotes = loteRepo.findAllByOrderByIdLoteDesc();
+        lotes.forEach(this::inicializarLote);
+        return lotes;
     }
 
+    @Transactional(readOnly = true)
     public List<LoteProduccion> listarLotesEnCalidad() {
-        return loteRepo.findByEstadoOrderByIdLoteDesc("CONTROL_CALIDAD");
+        List<LoteProduccion> lotes = loteRepo.findByEstadoOrderByIdLoteDesc("CONTROL_CALIDAD");
+        lotes.forEach(this::inicializarLote);
+        return lotes;
     }
 
     public List<ControlCalidad> listarControles() {
@@ -88,24 +95,43 @@ public class ProduccionService {
         return etapaRepo.findByEstadoTrueOrderByOrdenAsc();
     }
 
-    public CapProducion calcularCapacidadActual(DetalleOrdenProduccion detalle) {
+    public CapacidadProduccion calcularCapacidadActual(DetalleOrdenProduccion detalle) {
         int sinLote = detalle.getParesSinLote();
         if (sinLote <= 0) {
-            return new CapProducion(0, null);
+            return new CapacidadProduccion(0, 0, null);
         }
 
         int maxPares = sinLote;
+        int maxDocenas = sinLote / 12;
         String limitante = null;
+        Talla talla = detalle.getVariante() != null ? detalle.getVariante().getTalla() : null;
 
         for (DetalleFichaTecnica df : detalle.getFicha().getDetalles()) {
             BigDecimal disponible = obtenerStockMaterial(df.getMaterial().getIdMaterial());
-            int posibles = disponible.divide(df.getCantidadPorPar(), 0, RoundingMode.FLOOR).intValue();
+            int posibles = paresPosibles(disponible, df, talla);
+            int docenas = docenasPosibles(disponible, df);
             if (posibles < maxPares) {
                 maxPares = posibles;
                 limitante = df.getMaterial().getNombre();
             }
+            if (docenas < maxDocenas) {
+                maxDocenas = docenas;
+            }
         }
-        return new CapProducion(Math.max(maxPares, 0), limitante);
+        return new CapacidadProduccion(Math.max(maxPares, 0), Math.max(maxDocenas, 0), limitante);
+    }
+
+    private int paresPosibles(BigDecimal disponible, DetalleFichaTecnica df, Talla talla) {
+        if (talla != null && df.tieneConsumoTalla(talla)) {
+            BigDecimal porPar = df.getConsumoPorPar(talla);
+            if (porPar.compareTo(BigDecimal.ZERO) <= 0) return 0;
+            return disponible.divide(porPar, 0, java.math.RoundingMode.FLOOR).intValue();
+        }
+        return CalculadoraConsumo.paresMaximos(disponible, df.getCantidadOriginal(), df.getBaseConsumo());
+    }
+
+    private int docenasPosibles(BigDecimal disponible, DetalleFichaTecnica df) {
+        return CalculadoraConsumo.docenasCompletas(disponible, df.getCantidadOriginal(), df.getBaseConsumo());
     }
 
     @Transactional
@@ -218,7 +244,7 @@ public class ProduccionService {
             throw new IllegalArgumentException("Solo faltan " + disponiblesParaLote + " pares por programar en esta línea.");
         }
 
-        CapProducion cap = calcularCapacidadActual(detalle);
+        CapacidadProduccion cap = calcularCapacidadActual(detalle);
         if (cantidadLote > cap.maxPares()) {
             throw new IllegalArgumentException(
                     "Stock insuficiente para " + cantidadLote + " pares. Con tu almacén actual puedes lanzar hasta "
@@ -231,7 +257,7 @@ public class ProduccionService {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("No hay etapas de producción configuradas."));
 
-        // 1. Crear el lote
+        // 1. Crear el lote con copia de los costos de la ficha.
         LoteProduccion lote = new LoteProduccion();
         lote.setDetalleOp(detalle);
         lote.setCodigo(generarCodigoLote());
@@ -240,30 +266,48 @@ public class ProduccionService {
         lote.setCantidadTerminada(0);
         lote.setFechaInicio(LocalDateTime.now());
         lote.setEstado("EN_PRODUCCION");
+        lote.setCostoManoObraPorPar(detalle.getFicha().getCostoManoObraPorPar());
+        lote.setOtrosGastosPorPar(detalle.getFicha().getOtrosGastosPorPar());
         lote = loteRepo.save(lote);
 
-        // 2. Descontar materiales del almacén y registrar consumo planificado/real del lote
-        BigDecimal paresBd = BigDecimal.valueOf(cantidadLote);
+        // 2. Entregar materiales al taller. Solo se descuenta lo entregado;
+        //    el consumo real queda pendiente hasta que el responsable lo confirme.
+        Talla talla = detalle.getVariante() != null ? detalle.getVariante().getTalla() : null;
         for (DetalleFichaTecnica df : detalle.getFicha().getDetalles()) {
-            BigDecimal requerido = df.getCantidadPorPar().multiply(paresBd);
+            BigDecimal requerido = df.getConsumoRequeridoPorTalla(cantidadLote, talla);
+            BigDecimal costoUnitario = df.getMaterial().getCostoPromedio() != null
+                    ? df.getMaterial().getCostoPromedio()
+                    : BigDecimal.ZERO;
 
             materialService.registrarMovimiento(
                     df.getMaterial().getIdMaterial(),
                     "SALIDA_PRODUCCION",
                     requerido,
-                    "Consumo " + lote.getCodigo() + " (" + cantidadLote + " pares " + detalle.getVariante().getCodigoSku() + ")",
+                    "Entrega para lote " + lote.getCodigo() + " (" + cantidadLote + " pares "
+                            + detalle.getVariante().getCodigoSku() + ")",
                     "PRODUCCION",
                     lote.getIdLote(),
-                    nombreUsuario
+                    nombreUsuario,
+                    costoUnitario
             );
 
             ConsumoMaterialLote consumo = new ConsumoMaterialLote();
             consumo.setLote(lote);
             consumo.setMaterial(df.getMaterial());
             consumo.setCantidadPlanificada(requerido);
-            consumo.setCantidadReal(requerido);
-            consumo.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : "Consumo automático por ficha técnica");
-            consumoRepo.save(consumo);
+            consumo.setCantidadEntregada(requerido);
+            consumo.setCantidadReal(null);
+            consumo.setCantidadDevuelta(BigDecimal.ZERO);
+            consumo.setMerma(BigDecimal.ZERO);
+            consumo.setCostoUnitario(costoUnitario);
+            consumo.setCostoTotal(requerido.multiply(costoUnitario)
+                    .setScale(2, java.math.RoundingMode.HALF_UP));
+            consumo.setEstado("PLANIFICADO");
+            consumo.setObservacion(observacion != null && !observacion.isBlank()
+                    ? observacion.trim()
+                    : "Consumo planificado por ficha técnica");
+            ConsumoMaterialLote guardado = consumoRepo.save(consumo);
+            lote.getConsumos().add(guardado);
         }
 
         // 3. Iniciar etapa 1 (CORTE)
@@ -290,6 +334,91 @@ public class ProduccionService {
         // 5. Recalcular faltantes para los pares que aún queden sin lote
         detalle.getLotes().add(lote);
         recalcularRequerimientosDetalle(detalle);
+    }
+
+    @Transactional
+    public void confirmarConsumoReal(Integer idLote,
+                                     List<Long> consumoIds,
+                                     List<BigDecimal> cantidadesReales,
+                                     List<BigDecimal> mermas,
+                                     String observacion,
+                                     String nombreUsuario) {
+        LoteProduccion lote = loteRepo.findById(idLote)
+                .orElseThrow(() -> new IllegalArgumentException("Lote no encontrado."));
+        if ("TERMINADO".equals(lote.getEstado())) {
+            throw new IllegalArgumentException("El lote ya está terminado; no se puede modificar su consumo real.");
+        }
+        if (consumoIds == null || consumoIds.isEmpty()) {
+            throw new IllegalArgumentException("No se enviaron líneas de consumo para confirmar.");
+        }
+
+        Usuario usuario = buscarUsuario(nombreUsuario);
+        for (int i = 0; i < consumoIds.size(); i++) {
+            Long idConsumo = consumoIds.get(i);
+            BigDecimal real = (cantidadesReales != null && i < cantidadesReales.size())
+                    ? cantidadesReales.get(i) : null;
+            BigDecimal merma = (mermas != null && i < mermas.size())
+                    ? mermas.get(i) : BigDecimal.ZERO;
+
+            if (idConsumo == null || real == null || merma == null) {
+                throw new IllegalArgumentException("Completa el consumo real y la merma de todas las líneas.");
+            }
+            if (real.compareTo(BigDecimal.ZERO) < 0 || merma.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("El consumo real y la merma no pueden ser negativos.");
+            }
+
+            ConsumoMaterialLote consumo = consumoRepo.findById(idConsumo)
+                    .orElseThrow(() -> new IllegalArgumentException("Línea de consumo no encontrada."));
+            if (!consumo.getLote().getIdLote().equals(idLote)) {
+                throw new IllegalArgumentException("La línea de consumo no pertenece a este lote.");
+            }
+            if (consumo.isConfirmado()) {
+                throw new IllegalArgumentException("El consumo de " + consumo.getMaterial().getNombre()
+                        + " ya fue confirmado; no se descuenta dos veces.");
+            }
+
+            BigDecimal costoUnitario = consumo.getCostoUnitario() != null
+                    ? consumo.getCostoUnitario() : BigDecimal.ZERO;
+            ResultadoConfirmacionConsumo resultado = ResultadoConfirmacionConsumo.calcular(
+                    consumo.getCantidadEntregada(), real, merma, costoUnitario);
+
+            if (resultado.adicional().compareTo(BigDecimal.ZERO) > 0) {
+                materialService.registrarMovimiento(
+                        consumo.getMaterial().getIdMaterial(),
+                        "SALIDA_PRODUCCION_ADICIONAL",
+                        resultado.adicional(),
+                        "Consumo adicional lote " + lote.getCodigo(),
+                        "PRODUCCION",
+                        lote.getIdLote(),
+                        nombreUsuario,
+                        costoUnitario
+                );
+            }
+            if (resultado.devolucion().compareTo(BigDecimal.ZERO) > 0) {
+                materialService.registrarMovimiento(
+                        consumo.getMaterial().getIdMaterial(),
+                        "ENTRADA_DEVOLUCION_PRODUCCION",
+                        resultado.devolucion(),
+                        "Devolución de sobrante lote " + lote.getCodigo(),
+                        "PRODUCCION",
+                        lote.getIdLote(),
+                        nombreUsuario,
+                        costoUnitario
+                );
+            }
+
+            consumo.setCantidadReal(real.setScale(8, java.math.RoundingMode.HALF_UP));
+            consumo.setMerma(merma.setScale(8, java.math.RoundingMode.HALF_UP));
+            consumo.setCantidadDevuelta(resultado.devolucion());
+            consumo.setCostoTotal(resultado.costoTotal());
+            consumo.setEstado("CONFIRMADO");
+            consumo.setFechaConfirmacion(LocalDateTime.now());
+            consumo.setUsuarioConfirmacion(usuario);
+            if (observacion != null && !observacion.isBlank()) {
+                consumo.setObservacion(observacion.trim());
+            }
+            consumoRepo.save(consumo);
+        }
     }
 
     @Transactional
@@ -348,6 +477,12 @@ public class ProduccionService {
                 .orElseThrow(() -> new IllegalArgumentException("Lote no encontrado."));
         if (!"CONTROL_CALIDAD".equals(lote.getEstado())) {
             throw new IllegalArgumentException("El lote debe estar en etapa de Control de Calidad para ser inspeccionado.");
+        }
+        List<ConsumoMaterialLote> consumos = consumoRepo.findByLoteIdLoteOrderByIdConsumoAsc(idLote);
+        boolean consumoPendiente = consumos.stream().anyMatch(c -> !c.isConfirmado());
+        if (consumoPendiente) {
+            throw new IllegalArgumentException(
+                    "Antes de cerrar el lote confirma el consumo real de todos los materiales.");
         }
 
         int ap = aprobados != null ? aprobados : 0;
@@ -466,8 +601,9 @@ public class ProduccionService {
         }
 
         BigDecimal paresBd = BigDecimal.valueOf(paresPendientesProgramar);
+        Talla talla = detalle.getVariante() != null ? detalle.getVariante().getTalla() : null;
         for (DetalleFichaTecnica df : detalle.getFicha().getDetalles()) {
-            BigDecimal requerido = df.getCantidadPorPar().multiply(paresBd);
+            BigDecimal requerido = df.getConsumoRequeridoPorTalla(paresPendientesProgramar, talla);
             BigDecimal disponible = obtenerStockMaterial(df.getMaterial().getIdMaterial());
             BigDecimal faltante = requerido.subtract(disponible);
             if (faltante.compareTo(BigDecimal.ZERO) < 0) {
@@ -483,6 +619,47 @@ public class ProduccionService {
             req.setFechaCalculo(LocalDateTime.now());
             requerimientoRepo.save(req);
         }
+    }
+
+    private void inicializarLote(LoteProduccion lote) {
+        if (lote == null) return;
+        if (lote.getDetalleOp() != null) {
+            lote.getDetalleOp().getCantidadSolicitada();
+            if (lote.getDetalleOp().getVariante() != null) {
+                lote.getDetalleOp().getVariante().getCodigoSku();
+                if (lote.getDetalleOp().getVariante().getModelo() != null) {
+                    lote.getDetalleOp().getVariante().getModelo().getNombre();
+                }
+                if (lote.getDetalleOp().getVariante().getTalla() != null) {
+                    lote.getDetalleOp().getVariante().getTalla().getNombre();
+                }
+                if (lote.getDetalleOp().getVariante().getColor() != null) {
+                    lote.getDetalleOp().getVariante().getColor().getNombre();
+                }
+            }
+            if (lote.getDetalleOp().getOrdenProduccion() != null) {
+                lote.getDetalleOp().getOrdenProduccion().getCodigo();
+            }
+        }
+        lote.getEtapas().forEach(e -> {
+            if (e.getEtapa() != null) {
+                e.getEtapa().getNombre();
+            }
+            if (e.getUsuario() != null) {
+                e.getUsuario().getNombreUsuario();
+            }
+        });
+        lote.getConsumos().forEach(c -> {
+            if (c.getMaterial() != null) {
+                c.getMaterial().getNombre();
+                if (c.getMaterial().getUnidad() != null) {
+                    c.getMaterial().getUnidad().getAbreviatura();
+                }
+            }
+            if (c.getUsuarioConfirmacion() != null) {
+                c.getUsuarioConfirmacion().getNombreUsuario();
+            }
+        });
     }
 
     private BigDecimal obtenerStockMaterial(Integer idMaterial) {
@@ -510,5 +687,5 @@ public class ProduccionService {
         return String.format("LOT-%04d", siguiente);
     }
 
-    public record CapProducion(int maxPares, String materialLimitante) {}
+    public record CapacidadProduccion(int maxPares, int maxDocenas, String materialLimitante) {}
 }

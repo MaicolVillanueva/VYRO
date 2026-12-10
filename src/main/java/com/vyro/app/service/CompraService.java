@@ -2,6 +2,7 @@ package com.vyro.app.service;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
+import com.vyro.app.util.CostoPromedioCalculator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -199,7 +200,8 @@ public class CompraService {
                     motivo,
                     "COMPRA",
                     orden.getIdOrdenCompra(),
-                    nombreUsuario
+                    nombreUsuario,
+                    detalle.getPrecioUnitario()
             );
 
             // 3. Actualizar acumulado recibido en la línea
@@ -237,16 +239,8 @@ public class CompraService {
         BigDecimal stockAnterior = (inv != null) ? inv.getStockActual() : BigDecimal.ZERO;
         BigDecimal costoAnterior = material.getCostoPromedio() != null ? material.getCostoPromedio() : BigDecimal.ZERO;
 
-        BigDecimal nuevoCosto;
-        if (stockAnterior.compareTo(BigDecimal.ZERO) <= 0 || costoAnterior.compareTo(BigDecimal.ZERO) <= 0) {
-            nuevoCosto = precioCompra;
-        } else {
-            BigDecimal valorAnterior = stockAnterior.multiply(costoAnterior);
-            BigDecimal valorEntrada = cantEntrada.multiply(precioCompra);
-            BigDecimal totalUnidades = stockAnterior.add(cantEntrada);
-            nuevoCosto = valorAnterior.add(valorEntrada).divide(totalUnidades, 4, RoundingMode.HALF_UP);
-        }
-
+        BigDecimal nuevoCosto = CostoPromedioCalculator.calcular(
+                stockAnterior, costoAnterior, cantEntrada, precioCompra);
         material.setCostoPromedio(nuevoCosto);
         materialRepo.save(material);
     }

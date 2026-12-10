@@ -96,6 +96,11 @@ public class Venta {
         return detalles.stream().mapToInt(DetalleVenta::getCantidad).sum();
     }
 
+    public BigDecimal getTotalDocenasEquivalentes() {
+        return BigDecimal.valueOf(getTotalPares())
+                .divide(BigDecimal.valueOf(12), 2, java.math.RoundingMode.HALF_UP);
+    }
+
     public Integer getIdVenta() { return idVenta; }
     public Cliente getCliente() { return cliente; }
     public void setCliente(Cliente cliente) { this.cliente = cliente; }

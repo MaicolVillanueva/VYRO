@@ -68,13 +68,14 @@ public class CatalogoController {
                                 @RequestParam String nombre,
                                 @RequestParam(required = false) String descripcion,
                                 @RequestParam BigDecimal precioBase,
+                                @RequestParam(defaultValue = "PAR") String basePrecioVenta,
                                 @RequestParam(required = false) MultipartFile imagen,
                                 @RequestParam(defaultValue = "false") boolean quitarImagen,
                                 @RequestParam(defaultValue = "false") boolean actualizarPrecioVariantes,
                                 RedirectAttributes ra) {
         try {
             catalogoService.guardarModelo(idModelo, codigo, nombre, descripcion,
-                    precioBase, imagen, quitarImagen, actualizarPrecioVariantes);
+                    precioBase, basePrecioVenta, imagen, quitarImagen, actualizarPrecioVariantes);
             ra.addFlashAttribute("exito", idModelo == null
                     ? "Modelo registrado correctamente."
                     : "Modelo actualizado correctamente.");

@@ -1,8 +1,11 @@
 package com.vyro.app.entity;
 
+import com.vyro.app.util.CalculadoraConsumo;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(
@@ -23,14 +26,98 @@ public class DetalleFichaTecnica {
     @JoinColumn(name = "id_material", nullable = false)
     private Material material;
 
-    @Column(name = "cantidad_por_par", nullable = false, precision = 18, scale = 4)
-    private BigDecimal cantidadPorPar;
+    /** Cantidad tal como la ingreso el usuario (por par o por docena). */
+    @Column(name = "cantidad_original", nullable = false, precision = 18, scale = 8)
+    private BigDecimal cantidadOriginal;
+
+    /** PAR o DOCENA. */
+    @Column(name = "base_consumo", nullable = false, length = 10)
+    private String baseConsumo = CalculadoraConsumo.BASE_PAR;
+
+    /** Cantidad normalizada por par. */
+    @Column(name = "consumo_por_par", nullable = false, precision = 18, scale = 8)
+    private BigDecimal consumoPorPar;
+
+    @OneToMany(mappedBy = "detalleFicha", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ConsumoFichaTalla> consumosPorTalla = new ArrayList<>();
+
+    public BigDecimal getConsumoPorPar() {
+        return consumoPorPar;
+    }
+
+    /** Compatibilidad con codigo/templates anteriores. */
+    public BigDecimal getCantidadPorPar() {
+        return consumoPorPar;
+    }
+
+    public BigDecimal getConsumoPorDocena() {
+        return CalculadoraConsumo.porDocena(cantidadOriginal, getBaseConsumo());
+    }
+
+    public BigDecimal getConsumoPorPar(Talla talla) {
+        return buscarConsumoTalla(talla)
+                .map(ConsumoFichaTalla::getConsumoPorPar)
+                .orElse(getConsumoPorPar());
+    }
+
+    public BigDecimal getConsumoPorDocena(Talla talla) {
+        BigDecimal porPar = getConsumoPorPar(talla);
+        return porPar.multiply(CalculadoraConsumo.PARES_POR_DOCENA)
+                .setScale(CalculadoraConsumo.ESCALA_CANTIDAD, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getConsumoRequerido(int pares) {
+        return CalculadoraConsumo.requerido(cantidadOriginal, getBaseConsumo(), pares);
+    }
+
+    public BigDecimal getConsumoRequeridoPorTalla(int pares, Talla talla) {
+        return buscarConsumoTalla(talla)
+                .map(consumo -> consumo.getConsumoPorPar()
+                        .multiply(BigDecimal.valueOf(Math.max(pares, 0)))
+                        .setScale(CalculadoraConsumo.ESCALA_CANTIDAD, RoundingMode.HALF_UP))
+                .orElseGet(() -> getConsumoRequerido(pares));
+    }
 
     public BigDecimal getCostoPorPar() {
-        if (material == null || material.getCostoPromedio() == null || cantidadPorPar == null) {
-            return BigDecimal.ZERO;
+        return getCostoPorPar(null);
+    }
+
+    public BigDecimal getCostoPorPar(Talla talla) {
+        if (material == null || material.getCostoPromedio() == null) {
+            return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
         }
-        return cantidadPorPar.multiply(material.getCostoPromedio()).setScale(2, RoundingMode.HALF_UP);
+        return getConsumoPorPar(talla).multiply(material.getCostoPromedio())
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoPorDocena() {
+        if (material == null || material.getCostoPromedio() == null) {
+            return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+        }
+        return getConsumoPorDocena().multiply(material.getCostoPromedio())
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public boolean tieneConsumoTalla(Talla talla) {
+        return buscarConsumoTalla(talla).isPresent();
+    }
+
+    private java.util.Optional<ConsumoFichaTalla> buscarConsumoTalla(Talla talla) {
+        if (talla == null || talla.getIdTalla() == null) {
+            return java.util.Optional.empty();
+        }
+        return consumosPorTalla.stream()
+                .filter(c -> c.getTalla() != null && talla.getIdTalla().equals(c.getTalla().getIdTalla()))
+                .findFirst();
+    }
+
+    public void agregarConsumoTalla(ConsumoFichaTalla consumo) {
+        consumo.setDetalleFicha(this);
+        consumosPorTalla.removeIf(c -> c.getTalla() != null
+                && consumo.getTalla() != null
+                && c.getTalla().getIdTalla() != null
+                && c.getTalla().getIdTalla().equals(consumo.getTalla().getIdTalla()));
+        consumosPorTalla.add(consumo);
     }
 
     public Integer getIdDetalleFicha() { return idDetalleFicha; }
@@ -38,6 +125,18 @@ public class DetalleFichaTecnica {
     public void setFicha(FichaTecnica ficha) { this.ficha = ficha; }
     public Material getMaterial() { return material; }
     public void setMaterial(Material material) { this.material = material; }
-    public BigDecimal getCantidadPorPar() { return cantidadPorPar; }
-    public void setCantidadPorPar(BigDecimal cantidadPorPar) { this.cantidadPorPar = cantidadPorPar; }
+    public BigDecimal getCantidadOriginal() { return cantidadOriginal; }
+    public void setCantidadOriginal(BigDecimal cantidadOriginal) { this.cantidadOriginal = cantidadOriginal; }
+    public String getBaseConsumo() { return baseConsumo == null ? CalculadoraConsumo.BASE_PAR : baseConsumo; }
+    public void setBaseConsumo(String baseConsumo) { this.baseConsumo = CalculadoraConsumo.normalizarBase(baseConsumo); }
+    public void setConsumoPorPar(BigDecimal consumoPorPar) { this.consumoPorPar = consumoPorPar; }
+    public void setCantidadPorPar(BigDecimal cantidadPorPar) {
+        this.cantidadOriginal = cantidadPorPar;
+        this.baseConsumo = CalculadoraConsumo.BASE_PAR;
+        this.consumoPorPar = CalculadoraConsumo.porPar(cantidadPorPar, this.baseConsumo);
+    }
+    public List<ConsumoFichaTalla> getConsumosPorTalla() { return consumosPorTalla; }
+    public String getBaseConsumoLegible() {
+        return CalculadoraConsumo.BASE_DOCENA.equals(getBaseConsumo()) ? "docena" : "par";
+    }
 }

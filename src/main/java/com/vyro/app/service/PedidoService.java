@@ -2,6 +2,8 @@ package com.vyro.app.service;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
+import com.vyro.app.util.CalculadoraConsumo;
+import com.vyro.app.util.PrecioVentaCalculator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,19 +34,47 @@ public class PedidoService {
         this.usuarioRepo = usuarioRepo;
     }
 
+    @Transactional(readOnly = true)
     public List<Pedido> listarPedidos() {
-        return pedidoRepo.findAllByOrderByFechaPedidoDesc();
+        List<Pedido> pedidos = pedidoRepo.findAllByOrderByFechaPedidoDesc();
+        pedidos.forEach(p -> {
+            if (p.getCliente() != null) p.getCliente().getNombreRazonSocial();
+            if (p.getUsuario() != null) p.getUsuario().getNombreUsuario();
+            p.getDetalles().forEach(d -> {
+                if (d.getVariante() != null) {
+                    d.getVariante().getCodigoSku();
+                    if (d.getVariante().getModelo() != null) d.getVariante().getModelo().getNombre();
+                    if (d.getVariante().getTalla() != null) d.getVariante().getTalla().getNombre();
+                    if (d.getVariante().getColor() != null) d.getVariante().getColor().getNombre();
+                }
+            });
+        });
+        return pedidos;
     }
 
     @Transactional
     public void crearPedido(Integer idCliente, LocalDate fechaEntregaEstimada, String observacion,
                             List<Integer> varianteIds, List<Integer> cantidades,
                             List<BigDecimal> precios, String nombreUsuario) {
+        crearPedido(idCliente, fechaEntregaEstimada, observacion,
+                varianteIds, cantidades, precios, null, nombreUsuario);
+    }
+
+    @Transactional
+    public void crearPedido(Integer idCliente, LocalDate fechaEntregaEstimada, String observacion,
+                            List<Integer> varianteIds, List<Integer> cantidades,
+                            List<BigDecimal> precios, List<String> basesPrecio,
+                            String nombreUsuario) {
         if (varianteIds == null || varianteIds.isEmpty()) {
             throw new IllegalArgumentException("Debes agregar al menos una zapatilla al pedido.");
         }
         if (varianteIds.size() != cantidades.size() || varianteIds.size() != precios.size()) {
             throw new IllegalArgumentException("Los datos del detalle del pedido están incompletos.");
+        }
+
+        boolean hayBases = basesPrecio != null && !basesPrecio.isEmpty();
+        if (hayBases && basesPrecio.size() != varianteIds.size()) {
+            throw new IllegalArgumentException("Las bases de precio del detalle del pedido estǭn incompletas.");
         }
 
         Cliente cliente = clienteRepo.findById(idCliente)
@@ -81,12 +111,19 @@ public class PedidoService {
             ProductoVariante variante = varianteRepo.findById(idVariante)
                     .orElseThrow(() -> new IllegalArgumentException("Variante de producto no encontrada."));
 
-            BigDecimal subtotalLinea = precio.multiply(BigDecimal.valueOf(cantidad));
+            String base = hayBases && i < basesPrecio.size()
+                    ? CalculadoraConsumo.normalizarBase(basesPrecio.get(i))
+                    : CalculadoraConsumo.BASE_PAR;
+            BigDecimal precioUnitario = PrecioVentaCalculator.precioPorPar(precio, base);
+            BigDecimal subtotalLinea = PrecioVentaCalculator.subtotal(precioUnitario, cantidad);
 
             DetallePedido det = new DetallePedido();
             det.setVariante(variante);
             det.setCantidad(cantidad);
-            det.setPrecioUnitario(precio);
+            det.setPrecioOriginal(precio.setScale(CalculadoraConsumo.ESCALA_COSTO,
+                    java.math.RoundingMode.HALF_UP));
+            det.setBasePrecio(base);
+            det.setPrecioUnitario(precioUnitario);
             det.setSubtotal(subtotalLinea);
 
             pedido.agregarDetalle(det);

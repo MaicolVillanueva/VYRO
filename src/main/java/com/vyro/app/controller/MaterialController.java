@@ -81,10 +81,14 @@ public class MaterialController {
                                   @RequestParam Integer idUnidad,
                                   @RequestParam(defaultValue = "0") BigDecimal costoPromedio,
                                   @RequestParam(defaultValue = "0") BigDecimal stockMinimo,
+                                  @RequestParam(defaultValue = "0") BigDecimal stockInicial,
                                   @RequestParam(required = false) String descripcion,
+                                  Authentication authentication,
                                   RedirectAttributes ra) {
         try {
-            materialService.guardarMaterial(idMaterial, codigo, nombre, idUnidad, costoPromedio, stockMinimo, descripcion);
+            materialService.guardarMaterial(idMaterial, codigo, nombre, idUnidad, costoPromedio,
+                    stockMinimo, descripcion, stockInicial,
+                    authentication != null ? authentication.getName() : null);
             ra.addFlashAttribute("exito", idMaterial == null
                     ? "Material registrado correctamente."
                     : "Precio y datos del material actualizados.");

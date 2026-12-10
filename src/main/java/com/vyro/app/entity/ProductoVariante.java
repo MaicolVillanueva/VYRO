@@ -29,7 +29,7 @@ public class ProductoVariante {
     @Column(name = "codigo_sku", nullable = false, unique = true, length = 50)
     private String codigoSku;
 
-    @Column(name = "precio_venta", precision = 18, scale = 2)
+    @Column(name = "precio_venta", precision = 18, scale = 8)
     private BigDecimal precioVenta;
 
     @Column(name = "imagen_url", length = 500)
@@ -39,7 +39,17 @@ public class ProductoVariante {
     private Boolean estado = true;
 
     public BigDecimal getPrecioEfectivo() {
-        return precioVenta != null ? precioVenta : modelo.getPrecioBase();
+        return precioVenta != null ? precioVenta : modelo.getPrecioVentaPorPar();
+    }
+
+    public BigDecimal getPrecioEfectivoPorDocena() {
+        if (precioVenta != null) {
+            return precioVenta.multiply(BigDecimal.valueOf(12))
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+        }
+        return modelo != null
+                ? modelo.getPrecioVentaPorDocena()
+                : BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP);
     }
 
     public String getImagenEfectiva() {

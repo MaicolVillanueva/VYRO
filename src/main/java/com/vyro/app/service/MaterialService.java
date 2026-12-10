@@ -76,16 +76,32 @@ public class MaterialService {
     @Transactional
     public void guardarMaterial(Integer idMaterial, String codigo, String nombre, Integer idUnidad,
                                 BigDecimal costoPromedio, BigDecimal stockMinimo, String descripcion) {
+        guardarMaterial(idMaterial, codigo, nombre, idUnidad, costoPromedio, stockMinimo,
+                descripcion, BigDecimal.ZERO, null);
+    }
+
+    @Transactional
+    public void guardarMaterial(Integer idMaterial, String codigo, String nombre, Integer idUnidad,
+                                BigDecimal costoPromedio, BigDecimal stockMinimo, String descripcion,
+                                BigDecimal stockInicial, String nombreUsuario) {
         String codLimpio = codigo.trim().toUpperCase();
         Optional<Material> existente = materialRepo.findByCodigoIgnoreCase(codLimpio);
         if (existente.isPresent() && !existente.get().getIdMaterial().equals(idMaterial)) {
             throw new IllegalArgumentException("Ya existe otro material con el código " + codLimpio);
         }
 
-        BigDecimal costo = costoPromedio != null ? costoPromedio : BigDecimal.ZERO;
-        BigDecimal minimo = stockMinimo != null ? stockMinimo : BigDecimal.ZERO;
-        if (costo.compareTo(BigDecimal.ZERO) < 0 || minimo.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("El costo y el stock mínimo no pueden ser negativos.");
+        BigDecimal costo = costoPromedio != null
+                ? costoPromedio.setScale(8, java.math.RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        BigDecimal minimo = stockMinimo != null
+                ? stockMinimo.setScale(8, java.math.RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        BigDecimal inicial = stockInicial != null
+                ? stockInicial.setScale(8, java.math.RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        if (costo.compareTo(BigDecimal.ZERO) < 0 || minimo.compareTo(BigDecimal.ZERO) < 0
+                || inicial.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("El costo, el stock mínimo y el stock inicial no pueden ser negativos.");
         }
 
         UnidadMedida unidad = unidadRepo.findById(idUnidad)
@@ -107,6 +123,15 @@ public class MaterialService {
             inv.setStockMinimo(minimo);
             inv.setFechaActualizacion(LocalDateTime.now());
             inventarioRepo.save(inv);
+
+            if (inicial.compareTo(BigDecimal.ZERO) > 0) {
+                if (nombreUsuario == null || nombreUsuario.isBlank()) {
+                    throw new IllegalArgumentException(
+                            "Se necesita un usuario para registrar el stock inicial del material.");
+                }
+                registrarMovimiento(mat.getIdMaterial(), "ENTRADA_AJUSTE", inicial,
+                        "Stock inicial del material", "MANUAL", null, nombreUsuario, costo);
+            }
         } else {
             Material mat = materialRepo.findById(idMaterial)
                     .orElseThrow(() -> new IllegalArgumentException("Material no encontrado."));
@@ -137,9 +162,18 @@ public class MaterialService {
     public void registrarMovimiento(Integer idMaterial, String tipoMovimiento, BigDecimal cantidad,
                                     String motivo, String tipoReferencia, Integer idReferencia,
                                     String nombreUsuario) {
+        registrarMovimiento(idMaterial, tipoMovimiento, cantidad, motivo, tipoReferencia,
+                idReferencia, nombreUsuario, null);
+    }
+
+    @Transactional
+    public void registrarMovimiento(Integer idMaterial, String tipoMovimiento, BigDecimal cantidad,
+                                    String motivo, String tipoReferencia, Integer idReferencia,
+                                    String nombreUsuario, BigDecimal costoUnitario) {
         if (cantidad == null || cantidad.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("La cantidad debe ser mayor a cero.");
         }
+        BigDecimal cantidadMovimiento = cantidad.setScale(8, java.math.RoundingMode.HALF_UP);
 
         InventarioMaterial inv = inventarioRepo.findByMaterialIdMaterial(idMaterial)
                 .orElseThrow(() -> new IllegalArgumentException("Inventario no encontrado para ese material."));
@@ -152,16 +186,18 @@ public class MaterialService {
         BigDecimal stockNuevo;
 
         if (tipo.startsWith("SALIDA_")) {
-            if (stockAnterior.compareTo(cantidad) < 0) {
+            if (stockAnterior.compareTo(cantidadMovimiento) < 0) {
                 throw new IllegalArgumentException(
                         "Stock insuficiente de " + inv.getMaterial().getNombre()
                         + " (Disponible: " + stockAnterior.stripTrailingZeros().toPlainString()
                         + " " + inv.getMaterial().getUnidad().getAbreviatura() + ")."
                 );
             }
-            stockNuevo = stockAnterior.subtract(cantidad);
+            stockNuevo = stockAnterior.subtract(cantidadMovimiento)
+                    .setScale(8, java.math.RoundingMode.HALF_UP);
         } else if (tipo.startsWith("ENTRADA_")) {
-            stockNuevo = stockAnterior.add(cantidad);
+            stockNuevo = stockAnterior.add(cantidadMovimiento)
+                    .setScale(8, java.math.RoundingMode.HALF_UP);
         } else {
             throw new IllegalArgumentException("Tipo de movimiento no válido.");
         }
@@ -170,13 +206,22 @@ public class MaterialService {
         inv.setFechaActualizacion(LocalDateTime.now());
         inventarioRepo.save(inv);
 
+        BigDecimal costoUnit = costoUnitario != null
+                ? costoUnitario.setScale(8, java.math.RoundingMode.HALF_UP)
+                : (inv.getMaterial().getCostoPromedio() != null
+                        ? inv.getMaterial().getCostoPromedio().setScale(8, java.math.RoundingMode.HALF_UP)
+                        : BigDecimal.ZERO);
+
         MovimientoMaterial mov = new MovimientoMaterial();
         mov.setMaterial(inv.getMaterial());
         mov.setUsuario(usuario);
         mov.setTipoMovimiento(tipo);
-        mov.setCantidad(cantidad);
+        mov.setCantidad(cantidadMovimiento);
         mov.setStockAnterior(stockAnterior);
         mov.setStockNuevo(stockNuevo);
+        mov.setCostoUnitario(costoUnit);
+        mov.setCostoTotal(cantidadMovimiento.multiply(costoUnit)
+                .setScale(2, java.math.RoundingMode.HALF_UP));
         mov.setMotivo(motivo != null && !motivo.isBlank() ? motivo.trim() : "Movimiento manual");
         mov.setTipoReferencia(tipoReferencia != null ? tipoReferencia : "MANUAL");
         mov.setIdReferencia(idReferencia);

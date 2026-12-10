@@ -1,5 +1,6 @@
 package com.vyro.app.entity;
 
+import com.vyro.app.util.CalculadoraConsumo;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,21 +32,85 @@ public class FichaTecnica {
     @Column(length = 500)
     private String observacion;
 
+    @Column(name = "costo_mano_obra_por_par", nullable = false, precision = 18, scale = 8)
+    private BigDecimal costoManoObraPorPar = BigDecimal.ZERO;
+
+    @Column(name = "otros_gastos_por_par", nullable = false, precision = 18, scale = 8)
+    private BigDecimal otrosGastosPorPar = BigDecimal.ZERO;
+
     @OneToMany(mappedBy = "ficha", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<DetalleFichaTecnica> detalles = new ArrayList<>();
 
     public BigDecimal getCostoMaterialesPorPar() {
+        return getCostoMaterialesPorPar(null);
+    }
+
+    public BigDecimal getCostoMaterialesPorPar(Talla talla) {
         return detalles.stream()
-                .map(DetalleFichaTecnica::getCostoPorPar)
+                .map(d -> d.getCostoPorPar(talla))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .setScale(2, RoundingMode.HALF_UP);
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoMaterialesPorDocena() {
+        return detalles.stream()
+                .map(DetalleFichaTecnica::getCostoPorDocena)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoManoObraPorDocena() {
+        return valor(costoManoObraPorPar).multiply(CalculadoraConsumo.PARES_POR_DOCENA)
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getOtrosGastosPorDocena() {
+        return valor(otrosGastosPorPar).multiply(CalculadoraConsumo.PARES_POR_DOCENA)
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoFabricacionPorPar() {
+        return getCostoMaterialesPorPar()
+                .add(valor(costoManoObraPorPar))
+                .add(valor(otrosGastosPorPar))
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoFabricacionPorDocena() {
+        return getCostoMaterialesPorDocena()
+                .add(getCostoManoObraPorDocena())
+                .add(getOtrosGastosPorDocena())
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getPrecioVentaPorPar() {
+        return modelo == null ? BigDecimal.ZERO : modelo.getPrecioVentaPorPar();
+    }
+
+    public BigDecimal getPrecioVentaPorDocena() {
+        return modelo == null ? BigDecimal.ZERO : modelo.getPrecioVentaPorDocena();
+    }
+
+    public BigDecimal getMargenBrutoPorPar() {
+        return getPrecioVentaPorPar().subtract(getCostoMaterialesPorPar())
+                .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getUtilidadNetaPorPar() {
+        return getPrecioVentaPorPar().subtract(getCostoFabricacionPorPar())
+                .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
     }
 
     public BigDecimal getMargenBrutoEstimado() {
-        if (modelo == null || modelo.getPrecioBase() == null) {
-            return BigDecimal.ZERO;
-        }
-        return modelo.getPrecioBase().subtract(getCostoMaterialesPorPar());
+        return getMargenBrutoPorPar();
+    }
+
+    public BigDecimal getUtilidadEstimadaPorPar() {
+        return getUtilidadNetaPorPar();
+    }
+
+    private BigDecimal valor(BigDecimal numero) {
+        return numero == null ? BigDecimal.ZERO : numero;
     }
 
     public Integer getIdFicha() { return idFicha; }
@@ -58,5 +123,9 @@ public class FichaTecnica {
     public void setEstado(Boolean estado) { this.estado = estado; }
     public String getObservacion() { return observacion; }
     public void setObservacion(String observacion) { this.observacion = observacion; }
+    public BigDecimal getCostoManoObraPorPar() { return valor(costoManoObraPorPar); }
+    public void setCostoManoObraPorPar(BigDecimal costoManoObraPorPar) { this.costoManoObraPorPar = costoManoObraPorPar; }
+    public BigDecimal getOtrosGastosPorPar() { return valor(otrosGastosPorPar); }
+    public void setOtrosGastosPorPar(BigDecimal otrosGastosPorPar) { this.otrosGastosPorPar = otrosGastosPorPar; }
     public List<DetalleFichaTecnica> getDetalles() { return detalles; }
 }

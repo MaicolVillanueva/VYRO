@@ -268,6 +268,14 @@ public class CatalogoService {
     public void guardarModelo(Integer idModelo, String codigo, String nombre, String descripcion,
                               BigDecimal precioBase, MultipartFile imagen,
                               boolean quitarImagen, boolean actualizarPrecioVariantes) {
+        guardarModelo(idModelo, codigo, nombre, descripcion, precioBase, "PAR", imagen,
+                quitarImagen, actualizarPrecioVariantes);
+    }
+
+    @Transactional
+    public void guardarModelo(Integer idModelo, String codigo, String nombre, String descripcion,
+                              BigDecimal precioBase, String basePrecioVenta, MultipartFile imagen,
+                              boolean quitarImagen, boolean actualizarPrecioVariantes) {
         String codLimpio = codigo != null ? codigo.trim().toUpperCase() : "";
         String nomLimpio = nombre != null ? nombre.trim() : "";
 
@@ -288,10 +296,21 @@ public class CatalogoService {
                     .orElseThrow(() -> new IllegalArgumentException("Modelo no encontrado."))
                 : new Modelo();
 
+        String base = "DOCENA".equalsIgnoreCase(basePrecioVenta) ? "DOCENA" : "PAR";
+        BigDecimal precioPorPar = "DOCENA".equals(base)
+                ? com.vyro.app.util.PrecioVentaCalculator.precioPorPar(precioBase, base)
+                : precioBase.setScale(8, java.math.RoundingMode.HALF_UP);
+        BigDecimal precioDocena = "DOCENA".equals(base)
+                ? precioBase.setScale(2, java.math.RoundingMode.HALF_UP)
+                : precioPorPar.multiply(java.math.BigDecimal.valueOf(12))
+                        .setScale(2, java.math.RoundingMode.HALF_UP);
+
         modelo.setCodigo(codLimpio);
         modelo.setNombre(nomLimpio);
         modelo.setDescripcion(descripcion != null && !descripcion.isBlank() ? descripcion.trim() : null);
-        modelo.setPrecioBase(precioBase);
+        modelo.setPrecioBase(precioPorPar);
+        modelo.setBasePrecioVenta(base);
+        modelo.setPrecioDocena(precioDocena);
 
         if (idModelo == null) {
             modelo.setEstado(true);
@@ -374,7 +393,9 @@ public class CatalogoService {
             variante.setTalla(talla);
             variante.setColor(color);
             variante.setCodigoSku(sku);
-            variante.setPrecioVenta(precioVenta);
+            variante.setPrecioVenta(precioVenta != null
+                    ? precioVenta.setScale(8, java.math.RoundingMode.HALF_UP)
+                    : null);
             variante.setImagenUrl(rutaImagen);
             variante.setEstado(true);
             variante = varianteRepo.save(variante);

@@ -3,6 +3,7 @@ package com.vyro.app.service;
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.VentaRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -35,6 +36,7 @@ public class ReporteService {
         this.pagoTrabajadorService = pagoTrabajadorService;
     }
 
+    @Transactional(readOnly = true)
     public ResumenEjecutivo obtenerResumenEjecutivo() {
         List<Venta> ventas = ventaRepo.findByEstadoOrderByFechaDesc("ACTIVA");
         LocalDate hoy = LocalDate.now();
@@ -157,6 +159,7 @@ public class ReporteService {
         );
     }
 
+    @Transactional(readOnly = true)
     public String generarCsvVentas() {
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append("Codigo;Fecha;Cliente;Tipo;Total;Saldo Pendiente;Estado Pago\n");
@@ -172,6 +175,7 @@ public class ReporteService {
         return sb.toString();
     }
 
+    @Transactional(readOnly = true)
     public String generarCsvCobranzas() {
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append("Codigo Venta;Cliente;Fecha Venta;Vencimiento;Total;Saldo Pendiente\n");
@@ -188,6 +192,7 @@ public class ReporteService {
         return sb.toString();
     }
 
+    @Transactional(readOnly = true)
     public String generarCsvMateriales() {
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append("Codigo;Material;Unidad;Costo Promedio;Stock Actual;Stock Minimo;Valor Stock;Estado\n");
@@ -205,6 +210,7 @@ public class ReporteService {
         return sb.toString();
     }
 
+    @Transactional(readOnly = true)
     public String generarCsvProduccion() {
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append("Lote;Orden;Zapatilla;Programados;Aprobados;Etapa Actual;Estado\n");

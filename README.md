@@ -39,6 +39,21 @@ psql -h localhost -p 5433 -U postgres -d bd_vyro -f db_vyro.sql
 
 El dump incluido tiene el hash del administrador sanitizado. Al arrancar, `AdminInitializer` lo reemplaza usando `ADMIN_PASSWORD` (en desarrollo, `admin123`).
 
+#### Restaurar desde pgAdmin
+
+1. Registra el servidor en pgAdmin con estos datos:
+   - Host: `localhost`
+   - Puerto: `5433`
+   - Usuario: `postgres`
+   - Contraseña: `12345`
+2. Crea una base de datos vacía llamada `bd_vyro`.
+3. Haz clic derecho sobre `bd_vyro` → **Restore...**
+4. Selecciona el archivo `db_vyro.backup`.
+5. Deja el formato en **Custom or tar** y ejecuta la restauración.
+6. Si pgAdmin muestra errores porque la base no está vacía, crea otra base y restaura sobre ella.
+
+También puedes usar `db_vyro.sql` desde la terminal con `psql`; ese formato no es el más adecuado para el diálogo **Restore** de pgAdmin.
+
 ### 2. Ejecutar
 
 Windows:

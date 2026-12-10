@@ -10,5 +10,6 @@ uploads
 *.rar
 *.zip
 db_*.sql
+db_*.backup
 .env
 .env.*

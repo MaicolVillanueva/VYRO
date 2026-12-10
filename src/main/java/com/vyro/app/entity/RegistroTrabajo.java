@@ -34,7 +34,7 @@ public class RegistroTrabajo {
     @Column(nullable = false)
     private LocalDateTime fecha = LocalDateTime.now();
 
-    @Column(nullable = false, precision = 18, scale = 4)
+    @Column(nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidad;
 
     @Column(name = "unidad_calculo", nullable = false, length = 30)

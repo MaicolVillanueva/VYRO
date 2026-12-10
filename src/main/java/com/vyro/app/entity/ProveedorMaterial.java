@@ -22,7 +22,7 @@ public class ProveedorMaterial {
     @JoinColumn(name = "id_material", nullable = false)
     private Material material;
 
-    @Column(name = "precio_referencia", precision = 18, scale = 4)
+    @Column(name = "precio_referencia", precision = 18, scale = 8)
     private BigDecimal precioReferencia;
 
     @Column(name = "tiempo_entrega_dias")

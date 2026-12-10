@@ -20,13 +20,13 @@ public class RequerimientoMaterialOp {
     @JoinColumn(name = "id_material", nullable = false)
     private Material material;
 
-    @Column(name = "cantidad_requerida", nullable = false, precision = 18, scale = 4)
+    @Column(name = "cantidad_requerida", nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidadRequerida;
 
-    @Column(name = "cantidad_disponible", nullable = false, precision = 18, scale = 4)
+    @Column(name = "cantidad_disponible", nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidadDisponible = BigDecimal.ZERO;
 
-    @Column(name = "cantidad_faltante", nullable = false, precision = 18, scale = 4)
+    @Column(name = "cantidad_faltante", nullable = false, precision = 18, scale = 8)
     private BigDecimal cantidadFaltante = BigDecimal.ZERO;
 
     @Column(name = "fecha_calculo", nullable = false)

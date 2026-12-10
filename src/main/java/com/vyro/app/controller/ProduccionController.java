@@ -44,7 +44,7 @@ public class ProduccionController {
         Map<Integer, String> materialLimitante = new HashMap<>();
         for (OrdenProduccion op : ordenes) {
             for (DetalleOrdenProduccion det : op.getDetalles()) {
-                ProduccionService.CapProducion cap = produccionService.calcularCapacidadActual(det);
+                ProduccionService.CapacidadProduccion cap = produccionService.calcularCapacidadActual(det);
                 maxProducible.put(det.getIdDetalleOp(), cap.maxPares());
                 if (cap.materialLimitante() != null) {
                     materialLimitante.put(det.getIdDetalleOp(), cap.materialLimitante());
@@ -153,6 +153,24 @@ public class ProduccionController {
         try {
             produccionService.avanzarEtapa(id, observacion, auth.getName());
             ra.addFlashAttribute("exito", "Lote avanzado a la siguiente etapa.");
+        } catch (IllegalArgumentException e) {
+            ra.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/produccion?tab=lotes";
+    }
+
+        @PostMapping("/lotes/{id}/consumo-real")
+    public String confirmarConsumoReal(@PathVariable Integer id,
+                                       @RequestParam("consumoIds") List<Long> consumoIds,
+                                       @RequestParam("cantidadesReales") List<BigDecimal> cantidadesReales,
+                                       @RequestParam(value = "mermas", required = false) List<BigDecimal> mermas,
+                                       @RequestParam(required = false) String observacion,
+                                       Authentication auth,
+                                       RedirectAttributes ra) {
+        try {
+            produccionService.confirmarConsumoReal(id, consumoIds, cantidadesReales, mermas,
+                    observacion, auth.getName());
+            ra.addFlashAttribute("exito", "Consumo real confirmado. El stock se ajustó según devolución o consumo adicional.");
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("error", e.getMessage());
         }

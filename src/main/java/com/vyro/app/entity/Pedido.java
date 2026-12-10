@@ -56,6 +56,11 @@ public class Pedido {
         return detalles.stream().mapToInt(DetallePedido::getCantidad).sum();
     }
 
+    public BigDecimal getTotalDocenasEquivalentes() {
+        return BigDecimal.valueOf(getTotalPares())
+                .divide(BigDecimal.valueOf(12), 2, java.math.RoundingMode.HALF_UP);
+    }
+
     public Integer getIdPedido() { return idPedido; }
     public Cliente getCliente() { return cliente; }
     public void setCliente(Cliente cliente) { this.cliente = cliente; }

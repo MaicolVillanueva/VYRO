@@ -45,11 +45,12 @@ public class PedidoController {
                               @RequestParam List<Integer> varianteIds,
                               @RequestParam List<Integer> cantidades,
                               @RequestParam List<BigDecimal> precios,
+                              @RequestParam(required = false) List<String> basesPrecio,
                               Authentication auth,
                               RedirectAttributes ra) {
         try {
             pedidoService.crearPedido(idCliente, fechaEntregaEstimada, observacion,
-                    varianteIds, cantidades, precios, auth.getName());
+                    varianteIds, cantidades, precios, basesPrecio, auth.getName());
             ra.addFlashAttribute("exito", "Pedido registrado correctamente.");
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("error", e.getMessage());

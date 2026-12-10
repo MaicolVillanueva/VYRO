@@ -26,6 +26,7 @@ public class MetaVentaService {
         this.ventaRepo = ventaRepo;
     }
 
+    @Transactional(readOnly = true)
     public List<MetaVenta> listarTodas() {
         return metaRepo.findAllByOrderByAnioDescMesDesc();
     }
@@ -55,6 +56,7 @@ public class MetaVentaService {
         metaRepo.save(meta);
     }
 
+    @Transactional(readOnly = true)
     public ResumenMeta obtenerResumenMes(int anio, int mes) {
         MetaVenta meta = metaRepo.findByAnioAndMes(anio, mes).orElse(null);
         List<Venta> ventasActivas = ventaRepo.findByEstadoOrderByFechaDesc("ACTIVA");
@@ -120,6 +122,7 @@ public class MetaVentaService {
         );
     }
 
+    @Transactional(readOnly = true)
     public List<ComparativaPeriodo> obtenerComparativasCrecimiento() {
         List<Venta> ventas = ventaRepo.findByEstadoOrderByFechaDesc("ACTIVA");
         LocalDate hoy = LocalDate.now();

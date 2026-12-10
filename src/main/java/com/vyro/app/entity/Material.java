@@ -25,7 +25,7 @@ public class Material {
     @Column(length = 300)
     private String descripcion;
 
-    @Column(name = "costo_promedio", nullable = false, precision = 18, scale = 4)
+    @Column(name = "costo_promedio", nullable = false, precision = 18, scale = 8)
     private BigDecimal costoPromedio = BigDecimal.ZERO;
 
     @Column(nullable = false)

@@ -295,9 +295,11 @@
                                         <span th:text="${det.variante.modelo.nombre + ' T' + det.variante.talla.nombre + ' ' + det.variante.color.nombre}"></span>
                                     </div>
                                     <div class="text-secondary">
-                                        <span th:text="${'S/ ' + #numbers.formatDecimal(det.precioUnitario, 1, 2) + ' c/u'}"></span>
+                                        <span th:text="${'S/ ' + #numbers.formatDecimal(det.precioOriginalEfectivo, 1, 2) + ' / ' + det.basePrecioLegible}"></span>
+                                        <span th:if="${det.basePrecio == 'DOCENA'}"
+                                              th:text="${'(equiv. S/ ' + #numbers.formatDecimal(det.precioUnitario, 1, 2) + ' / par)'}"></span>
                                         <strong class="text-light ms-2"
-                                                th:text="${'S/ ' + #numbers.formatDecimal(det.precioUnitario * det.cantidad, 1, 2)}"></strong>
+                                                th:text="${'S/ ' + #numbers.formatDecimal(det.subtotal, 1, 2)}"></strong>
                                     </div>
                                 </div>
                             </div>
@@ -437,11 +439,11 @@
                         <table class="table table-sm align-middle">
                             <thead>
                             <tr>
-                                <th style="width: 9%">Vista</th>
-                                <th style="width: 44%">Zapatilla (Stock disponible)</th>
-                                <th style="width: 12%">Pares</th>
-                                <th style="width: 16%">Precio Unit. (S/)</th>
-                                <th style="width: 14%" class="text-end">Subtotal</th>
+                                <th style="width: 8%">Vista</th>
+                                <th style="width: 38%">Zapatilla (Stock disponible)</th>
+                                <th style="width: 10%">Pares</th>
+                                <th style="width: 24%">Precio (S/) / base</th>
+                                <th style="width: 15%" class="text-end">Subtotal</th>
                                 <th style="width: 5%"></th>
                             </tr>
                             </thead>
@@ -485,8 +487,15 @@
                                                class="form-control form-control-sm inp-cant" required oninput="recalcularTotalVenta()">
                                     </td>
                                     <td>
-                                        <input type="number" name="precios" step="0.01" min="0" th:value="${dp.precioUnitario}"
-                                               class="form-control form-control-sm inp-precio" required oninput="recalcularTotalVenta()">
+                                        <div class="input-group input-group-sm">
+                                            <input type="number" name="precios" step="0.01" min="0" th:value="${dp.precioOriginalEfectivo}"
+                                                   class="form-control form-control-sm inp-precio" required oninput="recalcularTotalVenta()">
+                                            <select name="basesPrecio" class="form-select form-select-sm sel-base-precio"
+                                                    style="max-width: 86px;" onchange="recalcularTotalVenta()">
+                                                <option value="PAR" th:selected="${dp.basePrecio == 'PAR'}">/ par</option>
+                                                <option value="DOCENA" th:selected="${dp.basePrecio == 'DOCENA'}">/ docena</option>
+                                            </select>
+                                        </div>
                                     </td>
                                     <td class="text-end fw-semibold cel-subtotal">S/ 0.00</td>
                                     <td class="text-end">
@@ -527,8 +536,15 @@
                                            class="form-control form-control-sm inp-cant" required oninput="recalcularTotalVenta()">
                                 </td>
                                 <td>
-                                    <input type="number" name="precios" step="0.01" min="0" value="0.00"
-                                           class="form-control form-control-sm inp-precio" required oninput="recalcularTotalVenta()">
+                                    <div class="input-group input-group-sm">
+                                        <input type="number" name="precios" step="0.01" min="0" value="0.00"
+                                               class="form-control form-control-sm inp-precio" required oninput="recalcularTotalVenta()">
+                                        <select name="basesPrecio" class="form-select form-select-sm sel-base-precio"
+                                                style="max-width: 86px;" onchange="recalcularTotalVenta()">
+                                            <option value="PAR">/ par</option>
+                                            <option value="DOCENA">/ docena</option>
+                                        </select>
+                                    </div>
                                 </td>
                                 <td class="text-end fw-semibold cel-subtotal">S/ 0.00</td>
                                 <td class="text-end">
@@ -867,6 +883,8 @@
                 const inpCant = filaExistente.querySelector('.inp-cant');
                 const nuevaCant = Math.min(item.stock, parseInt(inpCant.value || '0', 10) + item.qty);
                 inpCant.value = nuevaCant;
+                const baseSelExistente = filaExistente.querySelector('.sel-base-precio');
+                if (baseSelExistente) baseSelExistente.value = 'PAR';
                 if (!isNaN(precioGlobal)) {
                     filaExistente.querySelector('.inp-precio').value = precioFinal.toFixed(2);
                 }
@@ -907,6 +925,8 @@
         const titulo = opcion.getAttribute('data-titulo') || '';
 
         fila.querySelector('.inp-precio').value = precio.toFixed(2);
+        const baseSel = fila.querySelector('.sel-base-precio');
+        if (baseSel) baseSel.value = 'PAR';
 
         const cont = fila.querySelector('.cel-preview');
         const fotoHtml = img
@@ -918,13 +938,18 @@
         recalcularTotalVenta();
     }
 
+    function precioPorParFilaVenta(fila) {
+        const precio = parseFloat(fila.querySelector('.inp-precio').value || '0');
+        const base = (fila.querySelector('.sel-base-precio')?.value || 'PAR').toUpperCase();
+        return base === 'DOCENA' ? precio / 12 : precio;
+    }
+
     function recalcularTotalVenta() {
         let total = 0;
         let pares = 0;
         document.querySelectorAll('#tbodyVenta tr').forEach(fila => {
             const cant = parseFloat(fila.querySelector('.inp-cant').value || '0');
-            const precio = parseFloat(fila.querySelector('.inp-precio').value || '0');
-            const sub = cant * precio;
+            const sub = cant * precioPorParFilaVenta(fila);
             fila.querySelector('.cel-subtotal').textContent = 'S/ ' + sub.toFixed(2);
             if (fila.querySelector('.sel-variante').value) {
                 pares += cant;
@@ -941,6 +966,8 @@
         nueva.querySelector('.sel-variante').selectedIndex = 0;
         nueva.querySelector('.inp-cant').value = 1;
         nueva.querySelector('.inp-precio').value = '0.00';
+        const baseSel = nueva.querySelector('.sel-base-precio');
+        if (baseSel) baseSel.value = 'PAR';
         nueva.querySelector('.cel-subtotal').textContent = 'S/ 0.00';
         nueva.querySelector('.cel-preview').innerHTML = `<span class="sf-thumb-placeholder" style="width:40px;height:40px;"><i class="bi bi-image"></i></span>`;
         tbody.appendChild(nueva);

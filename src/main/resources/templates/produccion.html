@@ -555,6 +555,98 @@
 
                                 <!-- HISTORIAL DESPLEGABLE DE ETAPAS -->
                                 <div class="collapse sf-order-details-collapse" th:id="${'histLote-' + lot.idLote}">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                        <div class="small fw-semibold text-secondary">Consumo de materiales y costos del lote</div>
+                                        <div class="small">
+                                            <span th:if="${lot.consumoConfirmado}" class="badge bg-success bg-opacity-25 text-success">Consumo confirmado</span>
+                                            <span th:unless="${lot.consumoConfirmado}" class="badge bg-warning bg-opacity-25 text-warning"
+                                                  th:text="${lot.consumosPendientes + ' línea(s) por confirmar'}"></span>
+                                        </div>
+                                    </div>
+
+                                    <div class="table-responsive mb-3" th:if="${!#lists.isEmpty(lot.consumos)}">
+                                        <form th:action="@{/produccion/lotes/{id}/consumo-real(id=${lot.idLote})}" method="post">
+                                            <table class="table table-sm align-middle mb-2">
+                                                <thead>
+                                                <tr>
+                                                    <th>Material</th>
+                                                    <th class="text-end">Entregado</th>
+                                                    <th class="text-end">Consumo real</th>
+                                                    <th class="text-end">Merma</th>
+                                                    <th class="text-end">Costo unit.</th>
+                                                    <th class="text-end">Costo total</th>
+                                                    <th>Estado</th>
+                                                </tr>
+                                                </thead>
+                                                <tbody>
+                                                <tr th:each="cons : ${lot.consumos}">
+                                                    <td class="small">
+                                                        <span class="fw-semibold text-light" th:text="${cons.material.nombre}"></span>
+                                                        <span class="text-warning ms-1" th:text="${cons.material.unidad.abreviatura}"></span>
+                                                    </td>
+                                                    <td class="text-end small"
+                                                        th:text="${#numbers.formatDecimal(cons.cantidadEntregada, 1, 4)}"></td>
+                                                    <td class="text-end" style="min-width: 110px;">
+                                                        <input th:if="${!cons.confirmado}" type="hidden" name="consumoIds" th:value="${cons.idConsumo}">
+                                                        <input th:if="${!cons.confirmado}" type="number" step="0.000001" min="0"
+                                                               name="cantidadesReales" class="form-control form-control-sm text-end"
+                                                               th:value="${cons.cantidadEntregada}" required>
+                                                        <span th:if="${cons.confirmado}" class="small"
+                                                              th:text="${#numbers.formatDecimal(cons.cantidadReal, 1, 4)}"></span>
+                                                    </td>
+                                                    <td class="text-end" style="min-width: 90px;">
+                                                        <input th:if="${!cons.confirmado}" type="number" step="0.000001" min="0"
+                                                               name="mermas" class="form-control form-control-sm text-end" value="0">
+                                                        <span th:if="${cons.confirmado}" class="small"
+                                                              th:text="${#numbers.formatDecimal(cons.merma, 1, 4)}"></span>
+                                                    </td>
+                                                    <td class="text-end small" th:text="${'S/ ' + #numbers.formatDecimal(cons.costoUnitario, 1, 4)}"></td>
+                                                    <td class="text-end small text-warning" th:text="${'S/ ' + #numbers.formatDecimal(cons.costoTotal, 1, 2)}"></td>
+                                                    <td>
+                                                        <span class="badge bg-success bg-opacity-25 text-success" th:if="${cons.confirmado}">Confirmado</span>
+                                                        <span class="badge bg-warning bg-opacity-25 text-warning" th:unless="${cons.confirmado}">Pendiente</span>
+                                                    </td>
+                                                </tr>
+                                                </tbody>
+                                            </table>
+                                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2" th:if="${!lot.consumoConfirmado}">
+                                                <input type="text" name="observacion" class="form-control form-control-sm"
+                                                       style="max-width: 360px;" placeholder="Observación del consumo real (opcional)">
+                                                <button type="submit" class="btn btn-success btn-sm"
+                                                        onclick="return confirm('Se ajustará el stock por devolución o consumo adicional. ¿Confirmar?')">
+                                                    <i class="bi bi-check2-circle me-1"></i> Confirmar consumo real
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+
+                                    <div class="row g-2 mb-3 small">
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded-3" style="background: rgba(13,15,18,0.65);">
+                                                <div class="text-secondary">Materiales reales</div>
+                                                <div class="fw-bold text-warning" th:text="${'S/ ' + #numbers.formatDecimal(lot.costoMaterialesReal, 1, 2)}"></div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded-3" style="background: rgba(13,15,18,0.65);">
+                                                <div class="text-secondary">Mano de obra</div>
+                                                <div class="fw-bold text-info" th:text="${'S/ ' + #numbers.formatDecimal(lot.costoManoObraReal, 1, 2)}"></div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded-3" style="background: rgba(13,15,18,0.65);">
+                                                <div class="text-secondary">Otros gastos</div>
+                                                <div class="fw-bold text-info" th:text="${'S/ ' + #numbers.formatDecimal(lot.otrosGastosReal, 1, 2)}"></div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded-3" style="background: rgba(13,15,18,0.65);">
+                                                <div class="text-secondary">Costo total real</div>
+                                                <div class="fw-bold text-warning" th:text="${'S/ ' + #numbers.formatDecimal(lot.costoTotalReal, 1, 2)}"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <div class="small fw-semibold text-secondary mb-2">Recorrido de etapas de este lote:</div>
                                     <div class="d-flex flex-wrap gap-2">
                                         <div th:each="etp : ${lot.etapas}"

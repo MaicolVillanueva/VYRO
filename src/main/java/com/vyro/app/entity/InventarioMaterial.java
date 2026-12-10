@@ -16,10 +16,10 @@ public class InventarioMaterial {
     @JoinColumn(name = "id_material", nullable = false, unique = true)
     private Material material;
 
-    @Column(name = "stock_actual", nullable = false, precision = 18, scale = 4)
+    @Column(name = "stock_actual", nullable = false, precision = 18, scale = 8)
     private BigDecimal stockActual = BigDecimal.ZERO;
 
-    @Column(name = "stock_minimo", nullable = false, precision = 18, scale = 4)
+    @Column(name = "stock_minimo", nullable = false, precision = 18, scale = 8)
     private BigDecimal stockMinimo = BigDecimal.ZERO;
 
     @Column(name = "fecha_actualizacion", nullable = false)

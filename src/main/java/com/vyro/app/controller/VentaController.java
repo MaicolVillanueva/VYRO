@@ -53,12 +53,13 @@ public class VentaController {
                              @RequestParam List<Integer> varianteIds,
                              @RequestParam List<Integer> cantidades,
                              @RequestParam List<BigDecimal> precios,
+                             @RequestParam(required = false) List<String> basesPrecio,
                              Authentication auth,
                              RedirectAttributes ra) {
         try {
             ventaService.registrarVenta(idCliente, idPedido, tipoVenta, fechaVencimiento,
                     metodoPagoInicial, pagoInicial, referenciaInicial, autorizarExcesoCredito,
-                    varianteIds, cantidades, precios, auth.getName());
+                    varianteIds, cantidades, precios, basesPrecio, auth.getName());
             ra.addFlashAttribute("exito", "Venta registrada y stock descontado correctamente.");
             return "redirect:/ventas";
         } catch (IllegalArgumentException e) {

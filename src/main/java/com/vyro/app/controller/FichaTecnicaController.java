@@ -34,6 +34,7 @@ public class FichaTecnicaController {
                             @RequestParam(required = false) Integer simPares,
                             @RequestParam(required = false) BigDecimal simCantidad,
                             @RequestParam(required = false, defaultValue = "PAR") String simBase,
+                            @RequestParam(required = false) Integer simTallaId,
                             Model model) {
         List<FichaTecnica> fichas = fichaService.listarTodas();
         List<FichaTecnica> fichasActivas = fichaService.listarActivas();
@@ -47,7 +48,7 @@ public class FichaTecnicaController {
         if (simModeloId != null) {
             try {
                 if (simCantidad != null) {
-                    simulacion = fichaService.simularProduccion(simModeloId, simCantidad, simBase);
+                    simulacion = fichaService.simularProduccion(simModeloId, simCantidad, simBase, simTallaId);
                 } else if (simPares != null) {
                     simulacion = fichaService.simularProduccion(simModeloId, simPares);
                 }
@@ -68,6 +69,7 @@ public class FichaTecnicaController {
         model.addAttribute("simPares", simPares != null ? simPares : 100);
         model.addAttribute("simCantidad", simCantidad != null ? simCantidad : BigDecimal.valueOf(12));
         model.addAttribute("simBase", "DOCENA".equalsIgnoreCase(simBase) ? "DOCENA" : "PAR");
+        model.addAttribute("simTallaId", simTallaId);
         return "fichas";
     }
 
@@ -99,7 +101,7 @@ public class FichaTecnicaController {
                                       RedirectAttributes ra) {
         try {
             fichaService.guardarConsumoTalla(id, idDetalleFicha, idTalla, consumoPorPar);
-            ra.addFlashAttribute("exito", "Consumo por talla actualizado.");
+            ra.addFlashAttribute("exito", "Consumo por talla actualizado en una nueva versión de la ficha.");
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("error", e.getMessage());
         }

@@ -226,13 +226,13 @@
                                     </div>
 
                                     <div class="small text-secondary d-flex flex-wrap gap-3 mb-1">
-                                        <span>Actual: <strong class="text-white" th:text="${#numbers.formatDecimal(mat.stockActual, 1, 2) + ' ' + mat.material.unidad.abreviatura}"></strong></span>
-                                        <span>Mínimo: <strong th:text="${#numbers.formatDecimal(mat.stockMinimo, 1, 2)}"></strong></span>
+                                        <span>Actual: <strong class="text-white" th:text="${#numbers.formatDecimal(mat.stockActual, 1, 8) + ' ' + mat.material.unidad.abreviatura}"></strong></span>
+                                        <span>Mínimo: <strong th:text="${#numbers.formatDecimal(mat.stockMinimo, 1, 8)}"></strong></span>
                                         <span th:if="${mat.enCamino > 0}" class="text-info">
-                                            En camino: <strong th:text="${'+' + #numbers.formatDecimal(mat.enCamino, 1, 2)}"></strong>
+                                            En camino: <strong th:text="${'+' + #numbers.formatDecimal(mat.enCamino, 1, 8)}"></strong>
                                         </span>
                                         <span th:if="${mat.demandaProduccion > 0}" class="text-warning">
-                                            Requiere taller: <strong th:text="${#numbers.formatDecimal(mat.demandaProduccion, 1, 2)}"></strong>
+                                            Requiere taller: <strong th:text="${#numbers.formatDecimal(mat.demandaProduccion, 1, 8)}"></strong>
                                         </span>
                                     </div>
 
@@ -246,7 +246,7 @@
                                     <div class="text-end">
                                         <div class="sf-metric-label">Comprar sugerido</div>
                                         <div class="sf-metric-value text-info"
-                                             th:text="${#numbers.formatDecimal(mat.cantidadSugerida, 1, 2) + ' ' + mat.material.unidad.abreviatura}"></div>
+                                             th:text="${#numbers.formatDecimal(mat.cantidadSugerida, 1, 8) + ' ' + mat.material.unidad.abreviatura}"></div>
                                         <div class="small text-secondary"
                                              th:text="${'Est. S/ ' + #numbers.formatDecimal(mat.costoEstimado, 1, 2)}"></div>
                                     </div>

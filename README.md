@@ -77,7 +77,9 @@ mvnw.cmd clean package
 mvnw.cmd test
 ```
 
-Las pruebas levantan el contexto de Spring y requieren que la base de desarrollo esté disponible.
+Las pruebas unitarias y de integración usan H2 en memoria y no requieren PostgreSQL.
+La verificación de las migraciones Flyway y del mapeo JPA contra PostgreSQL real se
+ejecuta en CI (ver `Verificación continua`).
 
 ## Perfiles
 
@@ -155,6 +157,30 @@ En Render, configura las variables de entorno y usa el puerto que entrega `PORT`
 - El dump `db_vyro.sql` contiene el esquema y datos de ejemplo/operativos.
 - Si vienes de una versión anterior, puedes respaldar esa base con `pg_dump`, restaurarla como `bd_vyro` y apuntar `SPRING_DATASOURCE_URL` a la nueva base.
 - El dump está excluido de Git mediante `db_*.sql` porque puede contener datos reales. No lo publiques en repositorios públicos.
+
+### Migraciones Flyway
+
+- Las migraciones viven en `src/main/resources/db/migration` y se aplican al arrancar la aplicación.
+- Una base existente se adopta con `baseline-on-migrate` en la versión `0` y luego recibe `V1`, `V2`, `V3`, etc.
+- No edites migraciones ya aplicadas. Crea una migración correctiva nueva.
+- `V1` normaliza costos, consumos y precios; `V2` conserva el precio original y su base por par/docena; `V3` ajusta `consumo_material_lote.cantidad_real` a `numeric(18,8)` y agrega la procedencia de datos históricos.
+
+### Precisión y procedencia
+
+- Cantidades de materiales y consumos: `numeric(18,8)`; importes: `numeric(18,2)`.
+- Los cálculos usan `BigDecimal` y no redondean antes de tiempo.
+- Los movimientos y consumos conservan `origen_datos` (`REGISTRADO` o `MIGRADO`). Un dato `MIGRADO` fue reconstruido por la migración y no capturado por un responsable.
+- Los movimientos migrados quedan con `costo_estimado=true`; los consumos migrados quedan con `confirmado_manual=false`.
+- La confirmación manual de un consumo lo marca con `confirmado_manual=true` y conserva el usuario que lo validó.
+- Cambiar el consumo por talla de una ficha crea una nueva versión y desactiva la anterior; los lotes históricos siguen apuntando a su versión.
+- Los subtotales de pedidos y ventas se reparten en céntimos por referencia, base de precio y precio, de modo que el total del grupo sea exacto (por ejemplo, una docena de S/ 85.00 en varias líneas suma S/ 85.00).
+
+## Verificación continua
+
+El flujo `.github/workflows/ci.yml` ejecuta:
+
+1. Compilación y pruebas con H2 (`mvnw clean test`).
+2. Un job con PostgreSQL 18 que carga el esquema pre-V1 de `src/test/resources/db/baseline_pre_v1.sql`, arranca la aplicación para aplicar `V1`–`V3` con `ddl-auto=validate` y verifica versiones, precisión `numeric(18,8)` y columnas de procedencia.
 
 ## Administrador inicial
 

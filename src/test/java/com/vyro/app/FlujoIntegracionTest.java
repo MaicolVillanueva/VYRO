@@ -4,6 +4,7 @@ import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
 import com.vyro.app.service.CompraService;
 import com.vyro.app.service.FichaTecnicaService;
+import com.vyro.app.service.MaterialService;
 import com.vyro.app.service.PedidoService;
 import com.vyro.app.service.ProduccionService;
 import com.vyro.app.service.VentaService;
@@ -55,6 +56,7 @@ class FlujoIntegracionTest {
     @Autowired private ProduccionService produccionService;
     @Autowired private VentaService ventaService;
     @Autowired private CompraService compraService;
+    @Autowired private MaterialService materialService;
 
     @Test
     @DisplayName("16. Pedido y venta conservan el precio original por docena y normalizan por par")
@@ -171,6 +173,8 @@ class FlujoIntegracionTest {
         assertThat(consumo.getCantidadPlanificada()).isEqualByComparingTo("6.00000000");
         assertThat(consumo.getCantidadEntregada()).isEqualByComparingTo("6.00000000");
         assertThat(consumo.getCostoUnitario()).isEqualByComparingTo("10.00000000");
+        assertThat(consumo.getOrigenDatos()).isEqualTo("REGISTRADO");
+        assertThat(consumo.isConfirmadoManual()).isFalse();
 
         produccionService.confirmarConsumoReal(
                 lote.getIdLote(),
@@ -184,6 +188,9 @@ class FlujoIntegracionTest {
         assertThat(consumoConfirmado.getCantidadDevuelta()).isEqualByComparingTo("0.50000000");
         assertThat(consumoConfirmado.getMerma()).isEqualByComparingTo("0.50000000");
         assertThat(consumoConfirmado.getCostoTotal()).isEqualByComparingTo("55.00");
+        assertThat(consumoConfirmado.isConfirmadoManual()).isTrue();
+        assertThat(consumoConfirmado.isOrigenMigrado()).isFalse();
+        assertThat(consumoConfirmado.getOrigenDatos()).isEqualTo("REGISTRADO");
         assertThat(inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial())
                 .orElseThrow().getStockActual()).isEqualByComparingTo("94.50000000");
 
@@ -280,6 +287,125 @@ class FlujoIntegracionTest {
         assertThat(inventarioMaterial).isNotNull();
     }
 
+    @Test
+    @DisplayName("17. Cambiar consumo por talla versiona la ficha y conserva la receta historica")
+    void cambioConsumoTallaVersionaFichaYConservaHistorica() {
+        Usuario usuario = crearUsuario();
+        UnidadMedida unidad = crearUnidad();
+        Material material = crearMaterial(unidad);
+        crearInventarioMaterial(material, "100");
+        Modelo modelo = crearModelo();
+        Talla talla = crearTalla();
+
+        fichaService.guardarNuevaVersion(
+                modelo.getIdModelo(), "Version inicial", BigDecimal.ZERO, BigDecimal.ZERO,
+                List.of(material.getIdMaterial()), List.of(new BigDecimal("0.5")), List.of("PAR"));
+
+        FichaTecnica v1 = fichaRepo
+                .findFirstByModeloIdModeloAndEstadoTrueOrderByVersionDesc(modelo.getIdModelo())
+                .orElseThrow();
+        Integer idDetalle = v1.getDetalles().get(0).getIdDetalleFicha();
+
+        fichaService.guardarConsumoTalla(v1.getIdFicha(), idDetalle, talla.getIdTalla(), new BigDecimal("0.8"));
+
+        FichaTecnica v2 = fichaRepo
+                .findFirstByModeloIdModeloAndEstadoTrueOrderByVersionDesc(modelo.getIdModelo())
+                .orElseThrow();
+        assertThat(v2.getVersion()).isEqualTo(v1.getVersion() + 1);
+        assertThat(v2.getIdFicha()).isNotEqualTo(v1.getIdFicha());
+        assertThat(v2.getDetalles().get(0).getConsumoPorPar(talla)).isEqualByComparingTo("0.8");
+
+        FichaTecnica v1Recargada = fichaRepo.findById(v1.getIdFicha()).orElseThrow();
+        assertThat(v1Recargada.getEstado()).isFalse();
+        assertThat(v1Recargada.getDetalles().get(0).getConsumosPorTalla()).isEmpty();
+
+        FichaTecnicaService.ResultadoSimulacion porTalla = fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("12"), "PAR", talla.getIdTalla());
+        assertThat(porTalla.lineas().get(0).consumoPorPar()).isEqualByComparingTo("0.8");
+
+        FichaTecnicaService.ResultadoSimulacion general = fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("12"), "PAR", null);
+        assertThat(general.advertenciaTallas()).isNotNull();
+        assertThat(usuario.getIdUsuario()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("18. La simulacion valida pares enteros y docenas equivalentes a pares enteros")
+    void simulacionValidaCantidades() {
+        UnidadMedida unidad = crearUnidad();
+        Material material = crearMaterial(unidad);
+        crearInventarioMaterial(material, "100");
+        Modelo modelo = crearModelo();
+        fichaService.guardarNuevaVersion(
+                modelo.getIdModelo(), "Ficha de validacion", BigDecimal.ZERO, BigDecimal.ZERO,
+                List.of(material.getIdMaterial()), List.of(new BigDecimal("0.5")), List.of("PAR"));
+
+        assertThatThrownBy(() -> fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("1.5"), "PAR", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("número entero");
+
+        assertThatThrownBy(() -> fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("0.1"), "DOCENA", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("docenas");
+
+        assertThatThrownBy(() -> fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("-1"), "PAR", null))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        FichaTecnicaService.ResultadoSimulacion mediaDocena = fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("0.5"), "DOCENA", null);
+        assertThat(mediaDocena.paresObjetivo()).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("19. No se cambia la unidad de un material con stock o uso registrado")
+    void bloqueoCambioUnidadMaterial() {
+        Usuario usuario = crearUsuario();
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        UnidadMedida docena = crearUnidad("Docena", "doc");
+
+        materialService.guardarMaterial(null, "MAT-U1", "Material con uso", unidad.getIdUnidad(),
+                new BigDecimal("10"), BigDecimal.ZERO, null, BigDecimal.ZERO, usuario.getNombreUsuario());
+        Material conUso = materialRepo.findByCodigoIgnoreCase("MAT-U1").orElseThrow();
+        InventarioMaterial inv = inventarioMaterialRepo
+                .findByMaterialIdMaterial(conUso.getIdMaterial()).orElseThrow();
+        inv.setStockActual(new BigDecimal("5"));
+        inventarioMaterialRepo.save(inv);
+
+        assertThatThrownBy(() -> materialService.guardarMaterial(
+                conUso.getIdMaterial(), "MAT-U1", "Material con uso", docena.getIdUnidad(),
+                new BigDecimal("10"), BigDecimal.ZERO, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("No se puede cambiar la unidad");
+
+        materialService.guardarMaterial(null, "MAT-U2", "Material libre", unidad.getIdUnidad(),
+                new BigDecimal("10"), BigDecimal.ZERO, null, BigDecimal.ZERO, usuario.getNombreUsuario());
+        Material libre = materialRepo.findByCodigoIgnoreCase("MAT-U2").orElseThrow();
+        materialService.guardarMaterial(libre.getIdMaterial(), "MAT-U2", "Material libre", docena.getIdUnidad(),
+                new BigDecimal("10"), BigDecimal.ZERO, null);
+        assertThat(materialRepo.findById(libre.getIdMaterial()).orElseThrow()
+                .getUnidad().getIdUnidad()).isEqualTo(docena.getIdUnidad());
+    }
+
+    @Test
+    @DisplayName("20. Los costos reales usan pares iniciados y el pago aprobado se conserva")
+    void costosRealesUsanParesIniciados() {
+        LoteProduccion lote = new LoteProduccion();
+        lote.setCostoManoObraPorPar(new BigDecimal("5"));
+        lote.setOtrosGastosPorPar(new BigDecimal("1"));
+        lote.setCantidadIniciada(12);
+        lote.setCantidadTerminada(10);
+
+        assertThat(lote.getCostoManoObraReal()).isEqualByComparingTo("60.00");
+        assertThat(lote.getOtrosGastosReal()).isEqualByComparingTo("12.00");
+        assertThat(lote.getCostoManoObraAprobado()).isEqualByComparingTo("50.00");
+        assertThat(lote.getOtrosGastosAprobado()).isEqualByComparingTo("10.00");
+        assertThat(lote.getCostoTotalReal()).isEqualByComparingTo("72.00");
+        assertThat(lote.getCostoTotalAprobado()).isEqualByComparingTo("60.00");
+    }
+
     private Usuario crearUsuario() {
         Rol rol = new Rol();
         rol.setNombre("ADMIN");
@@ -299,9 +425,13 @@ class FlujoIntegracionTest {
     }
 
     private UnidadMedida crearUnidad() {
+        return crearUnidad("Unidad", "und");
+    }
+
+    private UnidadMedida crearUnidad(String nombre, String abreviatura) {
         UnidadMedida unidad = new UnidadMedida();
-        unidad.setNombre("Unidad");
-        unidad.setAbreviatura("und");
+        unidad.setNombre(nombre);
+        unidad.setAbreviatura(abreviatura);
         unidad.setEstado(true);
         return unidadRepo.save(unidad);
     }

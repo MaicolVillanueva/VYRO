@@ -57,11 +57,26 @@ public class ConsumoMaterialLote {
     @JoinColumn(name = "id_usuario_confirmacion")
     private Usuario usuarioConfirmacion;
 
+    /**
+     * true solo si un responsable confirmo el consumo real despues de la
+     * migracion. Los consumos historicos reconstruidos quedan en false.
+     */
+    @Column(name = "confirmado_manual", nullable = false)
+    private boolean confirmadoManual = false;
+
+    /** REGISTRADO para consumos nuevos; MIGRADO para datos reconstruidos. */
+    @Column(name = "origen_datos", nullable = false, length = 20)
+    private String origenDatos = "REGISTRADO";
+
     @Column(length = 300)
     private String observacion;
 
     public boolean isConfirmado() {
         return "CONFIRMADO".equals(estado) || fechaConfirmacion != null;
+    }
+
+    public boolean isOrigenMigrado() {
+        return "MIGRADO".equals(origenDatos);
     }
 
     public BigDecimal getCantidadPendiente() {
@@ -97,6 +112,10 @@ public class ConsumoMaterialLote {
     public void setFechaConfirmacion(LocalDateTime fechaConfirmacion) { this.fechaConfirmacion = fechaConfirmacion; }
     public Usuario getUsuarioConfirmacion() { return usuarioConfirmacion; }
     public void setUsuarioConfirmacion(Usuario usuarioConfirmacion) { this.usuarioConfirmacion = usuarioConfirmacion; }
+    public boolean isConfirmadoManual() { return confirmadoManual; }
+    public void setConfirmadoManual(boolean confirmadoManual) { this.confirmadoManual = confirmadoManual; }
+    public String getOrigenDatos() { return origenDatos; }
+    public void setOrigenDatos(String origenDatos) { this.origenDatos = origenDatos; }
     public String getObservacion() { return observacion; }
     public void setObservacion(String observacion) { this.observacion = observacion; }
 }

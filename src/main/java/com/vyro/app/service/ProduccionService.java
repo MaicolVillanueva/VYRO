@@ -109,7 +109,7 @@ public class ProduccionService {
         for (DetalleFichaTecnica df : detalle.getFicha().getDetalles()) {
             BigDecimal disponible = obtenerStockMaterial(df.getMaterial().getIdMaterial());
             int posibles = paresPosibles(disponible, df, talla);
-            int docenas = docenasPosibles(disponible, df);
+            int docenas = docenasPosibles(disponible, df, talla);
             if (posibles < maxPares) {
                 maxPares = posibles;
                 limitante = df.getMaterial().getNombre();
@@ -130,7 +130,15 @@ public class ProduccionService {
         return CalculadoraConsumo.paresMaximos(disponible, df.getCantidadOriginal(), df.getBaseConsumo());
     }
 
-    private int docenasPosibles(BigDecimal disponible, DetalleFichaTecnica df) {
+    private int docenasPosibles(BigDecimal disponible, DetalleFichaTecnica df, Talla talla) {
+        if (talla != null && df.tieneConsumoTalla(talla)) {
+            BigDecimal porPar = df.getConsumoPorPar(talla);
+            if (porPar.compareTo(BigDecimal.ZERO) <= 0) return 0;
+            BigDecimal porDocena = porPar
+                    .multiply(CalculadoraConsumo.PARES_POR_DOCENA)
+                    .setScale(CalculadoraConsumo.ESCALA_CANTIDAD, java.math.RoundingMode.HALF_UP);
+            return disponible.divide(porDocena, 0, java.math.RoundingMode.FLOOR).intValue();
+        }
         return CalculadoraConsumo.docenasCompletas(disponible, df.getCantidadOriginal(), df.getBaseConsumo());
     }
 
@@ -303,6 +311,8 @@ public class ProduccionService {
             consumo.setCostoTotal(requerido.multiply(costoUnitario)
                     .setScale(2, java.math.RoundingMode.HALF_UP));
             consumo.setEstado("PLANIFICADO");
+            consumo.setConfirmadoManual(false);
+            consumo.setOrigenDatos("REGISTRADO");
             consumo.setObservacion(observacion != null && !observacion.isBlank()
                     ? observacion.trim()
                     : "Consumo planificado por ficha técnica");
@@ -414,6 +424,8 @@ public class ProduccionService {
             consumo.setEstado("CONFIRMADO");
             consumo.setFechaConfirmacion(LocalDateTime.now());
             consumo.setUsuarioConfirmacion(usuario);
+            consumo.setConfirmadoManual(true);
+            consumo.setOrigenDatos("REGISTRADO");
             if (observacion != null && !observacion.isBlank()) {
                 consumo.setObservacion(observacion.trim());
             }

@@ -104,6 +104,40 @@ public final class CalculadoraConsumo {
         return sobrante.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : sobrante;
     }
 
+    /** Variante para consumos ya normalizados por par (por ejemplo, por talla). */
+    public static int paresMaximosConConsumoPorPar(BigDecimal stock, BigDecimal consumoPorPar) {
+        if (stock == null || consumoPorPar == null
+                || stock.compareTo(BigDecimal.ZERO) <= 0
+                || consumoPorPar.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0;
+        }
+        return stock.divide(consumoPorPar, 0, RoundingMode.FLOOR).intValue();
+    }
+
+    /** Variante para consumos ya normalizados por par (por ejemplo, por talla). */
+    public static int docenasCompletasConConsumoPorPar(BigDecimal stock, BigDecimal consumoPorPar) {
+        if (consumoPorPar == null || consumoPorPar.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0;
+        }
+        BigDecimal consumoDocena = consumoPorPar.multiply(PARES_POR_DOCENA)
+                .setScale(ESCALA_CANTIDAD, RoundingMode.HALF_UP);
+        return paresMaximosConConsumoPorPar(stock, consumoDocena);
+    }
+
+    /** Variante para consumos ya normalizados por par (por ejemplo, por talla). */
+    public static BigDecimal sobranteTrasDocenasConConsumoPorPar(BigDecimal stock,
+                                                                 BigDecimal consumoPorPar,
+                                                                 int docenas) {
+        if (stock == null || consumoPorPar == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal consumido = consumoPorPar.multiply(PARES_POR_DOCENA)
+                .multiply(BigDecimal.valueOf(Math.max(docenas, 0)))
+                .setScale(ESCALA_CANTIDAD, RoundingMode.HALF_UP);
+        BigDecimal sobrante = stock.subtract(consumido);
+        return sobrante.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : sobrante;
+    }
+
     public static BigDecimal costoPorPar(BigDecimal cantidadOriginal,
                                          String base,
                                          BigDecimal costoUnitario) {

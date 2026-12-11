@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface MovimientoMaterialRepository extends JpaRepository<MovimientoMaterial, Long> {
     List<MovimientoMaterial> findTop30ByOrderByFechaDesc();
+    boolean existsByMaterialIdMaterial(Integer idMaterial);
 }

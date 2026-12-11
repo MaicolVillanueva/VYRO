@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -95,6 +96,8 @@ public class PedidoService {
         pedido.setEstado("PENDIENTE");
 
         BigDecimal total = BigDecimal.ZERO;
+        List<DetallePedido> detalles = new ArrayList<>();
+        List<PrecioVentaCalculator.LineaPrecio> lineas = new ArrayList<>();
 
         for (int i = 0; i < varianteIds.size(); i++) {
             Integer idVariante = varianteIds.get(i);
@@ -114,20 +117,30 @@ public class PedidoService {
             String base = hayBases && i < basesPrecio.size()
                     ? CalculadoraConsumo.normalizarBase(basesPrecio.get(i))
                     : CalculadoraConsumo.BASE_PAR;
-            BigDecimal precioUnitario = PrecioVentaCalculator.precioPorPar(precio, base);
-            BigDecimal subtotalLinea = PrecioVentaCalculator.subtotal(precioUnitario, cantidad);
+            BigDecimal precioOriginal = precio.setScale(CalculadoraConsumo.ESCALA_COSTO,
+                    java.math.RoundingMode.HALF_UP);
+            BigDecimal precioUnitario = PrecioVentaCalculator.precioPorPar(precioOriginal, base);
 
             DetallePedido det = new DetallePedido();
             det.setVariante(variante);
             det.setCantidad(cantidad);
-            det.setPrecioOriginal(precio.setScale(CalculadoraConsumo.ESCALA_COSTO,
-                    java.math.RoundingMode.HALF_UP));
+            det.setPrecioOriginal(precioOriginal);
             det.setBasePrecio(base);
             det.setPrecioUnitario(precioUnitario);
-            det.setSubtotal(subtotalLinea);
+            detalles.add(det);
 
+            String referencia = variante.getModelo() != null
+                    ? String.valueOf(variante.getModelo().getIdModelo())
+                    : String.valueOf(variante.getIdVariante());
+            lineas.add(new PrecioVentaCalculator.LineaPrecio(referencia, cantidad, precioOriginal, base));
+        }
+
+        List<BigDecimal> subtotales = PrecioVentaCalculator.distribuirSubtotales(lineas);
+        for (int i = 0; i < detalles.size(); i++) {
+            DetallePedido det = detalles.get(i);
+            det.setSubtotal(subtotales.get(i));
             pedido.agregarDetalle(det);
-            total = total.add(subtotalLinea);
+            total = total.add(subtotales.get(i));
         }
 
         pedido.setSubtotal(total);

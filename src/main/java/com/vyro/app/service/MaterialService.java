@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +21,9 @@ public class MaterialService {
     private final ProveedorRepository proveedorRepo;
     private final ProveedorMaterialRepository proveedorMaterialRepo;
     private final UsuarioRepository usuarioRepo;
+    private final FichaTecnicaRepository fichaRepo;
+    private final ConsumoMaterialLoteRepository consumoRepo;
+    private final RequerimientoMaterialOpRepository requerimientoRepo;
 
     public MaterialService(UnidadMedidaRepository unidadRepo,
                            MaterialRepository materialRepo,
@@ -27,7 +31,10 @@ public class MaterialService {
                            MovimientoMaterialRepository movimientoRepo,
                            ProveedorRepository proveedorRepo,
                            ProveedorMaterialRepository proveedorMaterialRepo,
-                           UsuarioRepository usuarioRepo) {
+                           UsuarioRepository usuarioRepo,
+                           FichaTecnicaRepository fichaRepo,
+                           ConsumoMaterialLoteRepository consumoRepo,
+                           RequerimientoMaterialOpRepository requerimientoRepo) {
         this.unidadRepo = unidadRepo;
         this.materialRepo = materialRepo;
         this.inventarioRepo = inventarioRepo;
@@ -35,6 +42,9 @@ public class MaterialService {
         this.proveedorRepo = proveedorRepo;
         this.proveedorMaterialRepo = proveedorMaterialRepo;
         this.usuarioRepo = usuarioRepo;
+        this.fichaRepo = fichaRepo;
+        this.consumoRepo = consumoRepo;
+        this.requerimientoRepo = requerimientoRepo;
     }
 
     public List<UnidadMedida> listarUnidadesActivas() {
@@ -135,6 +145,9 @@ public class MaterialService {
         } else {
             Material mat = materialRepo.findById(idMaterial)
                     .orElseThrow(() -> new IllegalArgumentException("Material no encontrado."));
+            if (mat.getUnidad() == null || !mat.getUnidad().getIdUnidad().equals(unidad.getIdUnidad())) {
+                validarCambioUnidad(mat, unidad);
+            }
             mat.setCodigo(codLimpio);
             mat.setNombre(nombre.trim());
             mat.setUnidad(unidad);
@@ -147,6 +160,43 @@ public class MaterialService {
             inv.setStockMinimo(minimo);
             inv.setFechaActualizacion(LocalDateTime.now());
             inventarioRepo.save(inv);
+        }
+    }
+
+    /**
+     * Un cambio de unidad puede reinterpretar silenciosamente todos los datos
+     * historicos (stock, consumos, fichas y requerimientos). Solo se permite
+     * mientras el material no tenga ningun uso registrado.
+     */
+    private void validarCambioUnidad(Material mat, UnidadMedida nueva) {
+        List<String> motivos = new ArrayList<>();
+        Integer idMaterial = mat.getIdMaterial();
+
+        boolean tieneStock = inventarioRepo.findByMaterialIdMaterial(idMaterial)
+                .map(inv -> inv.getStockActual() != null
+                        && inv.getStockActual().compareTo(BigDecimal.ZERO) != 0)
+                .orElse(false);
+        if (tieneStock) {
+            motivos.add("existencias en inventario");
+        }
+        if (movimientoRepo.existsByMaterialIdMaterial(idMaterial)) {
+            motivos.add("movimientos de almacen");
+        }
+        if (fichaRepo.countDetallesByMaterial(idMaterial) > 0) {
+            motivos.add("fichas tecnicas");
+        }
+        if (consumoRepo.existsByMaterialIdMaterial(idMaterial)) {
+            motivos.add("consumos de produccion");
+        }
+        if (requerimientoRepo.existsByMaterialIdMaterial(idMaterial)) {
+            motivos.add("requerimientos de produccion");
+        }
+
+        if (!motivos.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No se puede cambiar la unidad de medida de '" + mat.getNombre()
+                    + "' porque tiene " + String.join(", ", motivos)
+                    + ". Crea un material nuevo con la unidad correcta o realiza una conversion explicita.");
         }
     }
 
@@ -222,6 +272,8 @@ public class MaterialService {
         mov.setCostoUnitario(costoUnit);
         mov.setCostoTotal(cantidadMovimiento.multiply(costoUnit)
                 .setScale(2, java.math.RoundingMode.HALF_UP));
+        mov.setCostoEstimado(false);
+        mov.setOrigenDatos("REGISTRADO");
         mov.setMotivo(motivo != null && !motivo.isBlank() ? motivo.trim() : "Movimiento manual");
         mov.setTipoReferencia(tipoReferencia != null ? tipoReferencia : "MANUAL");
         mov.setIdReferencia(idReferencia);

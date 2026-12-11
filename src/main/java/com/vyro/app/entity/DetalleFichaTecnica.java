@@ -98,6 +98,14 @@ public class DetalleFichaTecnica {
                 .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
     }
 
+    public BigDecimal getCostoPorDocena(Talla talla) {
+        if (material == null || material.getCostoPromedio() == null) {
+            return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+        }
+        return getConsumoPorDocena(talla).multiply(material.getCostoPromedio())
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
     public boolean tieneConsumoTalla(Talla talla) {
         return buscarConsumoTalla(talla).isPresent();
     }

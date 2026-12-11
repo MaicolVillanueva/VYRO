@@ -38,6 +38,17 @@ public class MovimientoMaterial {
     @Column(name = "costo_total", nullable = false, precision = 18, scale = 2)
     private BigDecimal costoTotal = BigDecimal.ZERO;
 
+    /**
+     * true cuando el costo fue reconstruido por una migracion (por ejemplo,
+     * con el costo promedio vigente) y no capturado en el momento real.
+     */
+    @Column(name = "costo_estimado", nullable = false)
+    private boolean costoEstimado = false;
+
+    /** REGISTRADO para movimientos nuevos; MIGRADO para datos reconstruidos. */
+    @Column(name = "origen_datos", nullable = false, length = 20)
+    private String origenDatos = "REGISTRADO";
+
     @Column(length = 250)
     private String motivo;
 
@@ -67,6 +78,10 @@ public class MovimientoMaterial {
     public void setCostoUnitario(BigDecimal costoUnitario) { this.costoUnitario = costoUnitario; }
     public BigDecimal getCostoTotal() { return costoTotal; }
     public void setCostoTotal(BigDecimal costoTotal) { this.costoTotal = costoTotal; }
+    public boolean isCostoEstimado() { return costoEstimado; }
+    public void setCostoEstimado(boolean costoEstimado) { this.costoEstimado = costoEstimado; }
+    public String getOrigenDatos() { return origenDatos; }
+    public void setOrigenDatos(String origenDatos) { this.origenDatos = origenDatos; }
     public String getMotivo() { return motivo; }
     public void setMotivo(String motivo) { this.motivo = motivo; }
     public String getTipoReferencia() { return tipoReferencia; }

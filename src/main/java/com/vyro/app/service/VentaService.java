@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -178,6 +179,9 @@ public class VentaService {
         venta.setEstado("ACTIVA");
 
         BigDecimal total = BigDecimal.ZERO;
+        List<DetalleVenta> detalles = new ArrayList<>();
+        List<PrecioVentaCalculator.LineaPrecio> lineas = new ArrayList<>();
+
         for (int i = 0; i < varianteIds.size(); i++) {
             Integer idVariante = varianteIds.get(i);
             Integer cantidad = cantidades.get(i);
@@ -196,20 +200,30 @@ public class VentaService {
             String base = hayBases && i < basesPrecio.size()
                     ? CalculadoraConsumo.normalizarBase(basesPrecio.get(i))
                     : CalculadoraConsumo.BASE_PAR;
-            BigDecimal precioUnitario = PrecioVentaCalculator.precioPorPar(precio, base);
-            BigDecimal subtotalLinea = PrecioVentaCalculator.subtotal(precioUnitario, cantidad);
+            BigDecimal precioOriginal = precio.setScale(CalculadoraConsumo.ESCALA_COSTO,
+                    java.math.RoundingMode.HALF_UP);
+            BigDecimal precioUnitario = PrecioVentaCalculator.precioPorPar(precioOriginal, base);
 
             DetalleVenta det = new DetalleVenta();
             det.setVariante(variante);
             det.setCantidad(cantidad);
-            det.setPrecioOriginal(precio.setScale(CalculadoraConsumo.ESCALA_COSTO,
-                    java.math.RoundingMode.HALF_UP));
+            det.setPrecioOriginal(precioOriginal);
             det.setBasePrecio(base);
             det.setPrecioUnitario(precioUnitario);
-            det.setSubtotal(subtotalLinea);
+            detalles.add(det);
 
+            String referencia = variante.getModelo() != null
+                    ? String.valueOf(variante.getModelo().getIdModelo())
+                    : String.valueOf(variante.getIdVariante());
+            lineas.add(new PrecioVentaCalculator.LineaPrecio(referencia, cantidad, precioOriginal, base));
+        }
+
+        List<BigDecimal> subtotales = PrecioVentaCalculator.distribuirSubtotales(lineas);
+        for (int i = 0; i < detalles.size(); i++) {
+            DetalleVenta det = detalles.get(i);
+            det.setSubtotal(subtotales.get(i));
             venta.agregarDetalle(det);
-            total = total.add(subtotalLinea);
+            total = total.add(subtotales.get(i));
         }
 
         venta.setSubtotal(total);

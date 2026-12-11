@@ -7,4 +7,5 @@ import java.util.List;
 
 public interface ConsumoMaterialLoteRepository extends JpaRepository<ConsumoMaterialLote, Long> {
     List<ConsumoMaterialLote> findByLoteIdLoteOrderByIdConsumoAsc(Integer idLote);
+    boolean existsByMaterialIdMaterial(Integer idMaterial);
 }

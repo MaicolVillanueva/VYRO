@@ -94,6 +94,12 @@ public class LoteProduccion {
         return consumos.stream().filter(c -> !c.isConfirmado()).count();
     }
 
+    public long getConsumosMigrados() {
+        return consumos.stream()
+                .filter(c -> c.isOrigenMigrado() || (c.isConfirmado() && !c.isConfirmadoManual()))
+                .count();
+    }
+
     public boolean isConsumoConfirmado() {
         return consumos.isEmpty() || consumos.stream().allMatch(ConsumoMaterialLote::isConfirmado);
     }
@@ -113,18 +119,41 @@ public class LoteProduccion {
                 .setScale(2, RoundingMode.HALF_UP);
     }
 
+    /**
+     * Costo realmente incurrido: se paga sobre todos los pares trabajados
+     * (iniciados), aunque algunos hayan sido rechazados o esten en reparacion.
+     */
     public BigDecimal getCostoManoObraReal() {
-        return valor(costoManoObraPorPar).multiply(BigDecimal.valueOf(cantidadTerminada))
+        return valor(costoManoObraPorPar).multiply(BigDecimal.valueOf(cantidadIniciada))
                 .setScale(2, RoundingMode.HALF_UP);
     }
 
     public BigDecimal getOtrosGastosReal() {
+        return valor(otrosGastosPorPar).multiply(BigDecimal.valueOf(cantidadIniciada))
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Pago por par aprobado. Se conserva para talleres cuya regla de pago sea
+     * pagar solo lo que pasa control de calidad.
+     */
+    public BigDecimal getCostoManoObraAprobado() {
+        return valor(costoManoObraPorPar).multiply(BigDecimal.valueOf(cantidadTerminada))
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getOtrosGastosAprobado() {
         return valor(otrosGastosPorPar).multiply(BigDecimal.valueOf(cantidadTerminada))
                 .setScale(2, RoundingMode.HALF_UP);
     }
 
     public BigDecimal getCostoTotalReal() {
         return getCostoMaterialesReal().add(getCostoManoObraReal()).add(getOtrosGastosReal())
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoTotalAprobado() {
+        return getCostoMaterialesReal().add(getCostoManoObraAprobado()).add(getOtrosGastosAprobado())
                 .setScale(2, RoundingMode.HALF_UP);
     }
 

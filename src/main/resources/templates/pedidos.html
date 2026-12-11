@@ -803,18 +803,61 @@
         return base === 'DOCENA' ? precio / 12 : precio;
     }
 
-    function recalcularTotal() {
+    function claveGrupoPrecio(fila) {
+        const opt = fila.querySelector('.sel-variante')?.selectedOptions[0];
+        const modelo = opt?.getAttribute('data-modelo-id') || opt?.value || '';
+        const base = (fila.querySelector('.sel-base-precio')?.value || 'PAR').toUpperCase();
+        const precio = Number(parseFloat(fila.querySelector('.inp-precio').value || '0').toFixed(8));
+        return modelo + '|' + base + '|' + precio.toFixed(8);
+    }
+
+    function distribuirSubtotalesFilas(selectorFilas) {
+        const filas = Array.from(document.querySelectorAll(selectorFilas));
+        const grupos = new Map();
+        filas.forEach((fila, idx) => {
+            const cant = Math.max(0, parseInt(fila.querySelector('.inp-cant').value || '0', 10));
+            const seleccionada = !!fila.querySelector('.sel-variante').value;
+            if (!seleccionada || cant <= 0) {
+                fila.querySelector('.cel-subtotal').textContent = 'S/ 0.00';
+                return;
+            }
+            const key = claveGrupoPrecio(fila);
+            if (!grupos.has(key)) grupos.set(key, []);
+            grupos.get(key).push({ fila, cant, idx });
+        });
+
         let total = 0;
+        grupos.forEach(items => {
+            const totalPares = items.reduce((s, it) => s + it.cant, 0);
+            const fila0 = items[0].fila;
+            const precio = parseFloat(fila0.querySelector('.inp-precio').value || '0');
+            const base = (fila0.querySelector('.sel-base-precio')?.value || 'PAR').toUpperCase();
+            const totalCentimos = Math.round((base === 'DOCENA' ? (precio * totalPares / 12) : (precio * totalPares)) * 100);
+            let asignado = 0;
+            const centimos = items.map(it => {
+                const exacto = (totalCentimos * it.cant) / totalPares;
+                const piso = Math.floor(exacto + 1e-9);
+                asignado += piso;
+                return piso;
+            });
+            let resto = totalCentimos - asignado;
+            for (let i = 0; i < resto; i++) centimos[i % centimos.length] += 1;
+            items.forEach((it, i) => {
+                const sub = centimos[i] / 100;
+                it.fila.querySelector('.cel-subtotal').textContent = 'S/ ' + sub.toFixed(2);
+                total += sub;
+            });
+        });
+        return total;
+    }
+
+    function recalcularTotal() {
         let pares = 0;
         document.querySelectorAll('#tbodyDetalles tr').forEach(fila => {
-            const cant = parseFloat(fila.querySelector('.inp-cant').value || '0');
-            const sub = cant * precioPorParFila(fila);
-            fila.querySelector('.cel-subtotal').textContent = 'S/ ' + sub.toFixed(2);
-            if (fila.querySelector('.sel-variante').value) {
-                pares += cant;
-                total += sub;
-            }
+            const cant = parseInt(fila.querySelector('.inp-cant').value || '0', 10);
+            if (fila.querySelector('.sel-variante').value) pares += Math.max(0, cant);
         });
+        const total = distribuirSubtotalesFilas('#tbodyDetalles tr');
         document.getElementById('totalPedido').textContent = 'S/ ' + total.toFixed(2);
         document.getElementById('totalParesPedido').textContent = pares + ' pares';
     }

@@ -1,7 +1,9 @@
 package com.vyro.app.util;
 
+import com.vyro.app.entity.ConsumoMaterialLote;
 import com.vyro.app.entity.DetalleFichaTecnica;
 import com.vyro.app.entity.FichaTecnica;
+import com.vyro.app.entity.LoteProduccion;
 import com.vyro.app.entity.Material;
 import com.vyro.app.entity.Modelo;
 import com.vyro.app.entity.ProductoVariante;
@@ -9,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -117,5 +120,67 @@ class CostosYPreciosTest {
         conPrecioPropio.setPrecioVenta(new BigDecimal("12.5"));
 
         assertThat(conPrecioPropio.getPrecioEfectivoPorDocena()).isEqualByComparingTo("150.00");
+    }
+
+    @Test
+    @DisplayName("13. Una docena de S/ 85 repartida en 3 lineas de 4 pares suma exactamente S/ 85.00")
+    void distribucionCentimosDocena() {
+        List<PrecioVentaCalculator.LineaPrecio> lineas = List.of(
+                new PrecioVentaCalculator.LineaPrecio("MOD-1", 4, new BigDecimal("85"), "DOCENA"),
+                new PrecioVentaCalculator.LineaPrecio("MOD-1", 4, new BigDecimal("85"), "DOCENA"),
+                new PrecioVentaCalculator.LineaPrecio("MOD-1", 4, new BigDecimal("85"), "DOCENA"));
+
+        List<BigDecimal> subtotales = PrecioVentaCalculator.distribuirSubtotales(lineas);
+
+        assertThat(subtotales.get(0)).isEqualByComparingTo("28.34");
+        assertThat(subtotales.get(1)).isEqualByComparingTo("28.33");
+        assertThat(subtotales.get(2)).isEqualByComparingTo("28.33");
+        assertThat(subtotales.stream().reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("85.00");
+    }
+
+    @Test
+    @DisplayName("14. La distribucion de centimos agrupa por referencia, base y precio")
+    void distribucionCentimosAgrupaPorReferenciaBaseYPrecio() {
+        List<PrecioVentaCalculator.LineaPrecio> lineas = List.of(
+                new PrecioVentaCalculator.LineaPrecio("MOD-1", 1, new BigDecimal("85"), "DOCENA"),
+                new PrecioVentaCalculator.LineaPrecio("MOD-2", 1, new BigDecimal("85"), "DOCENA"),
+                new PrecioVentaCalculator.LineaPrecio("MOD-1", 1, new BigDecimal("85"), "PAR"));
+
+        List<BigDecimal> subtotales = PrecioVentaCalculator.distribuirSubtotales(lineas);
+
+        assertThat(subtotales.get(0)).isEqualByComparingTo("7.08");
+        assertThat(subtotales.get(1)).isEqualByComparingTo("7.08");
+        assertThat(subtotales.get(2)).isEqualByComparingTo("85.00");
+        assertThat(subtotales.stream().reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("99.16");
+    }
+
+    @Test
+    @DisplayName("15. Los consumos migrados se diferencian de los confirmados manualmente")
+    void consumosMigradosSeDiferencianDeLosConfirmados() {
+        LoteProduccion lote = new LoteProduccion();
+
+        ConsumoMaterialLote migrado = new ConsumoMaterialLote();
+        migrado.setEstado("CONFIRMADO");
+        migrado.setOrigenDatos("MIGRADO");
+        migrado.setConfirmadoManual(false);
+
+        ConsumoMaterialLote manual = new ConsumoMaterialLote();
+        manual.setEstado("CONFIRMADO");
+        manual.setOrigenDatos("REGISTRADO");
+        manual.setConfirmadoManual(true);
+
+        ConsumoMaterialLote pendiente = new ConsumoMaterialLote();
+        pendiente.setEstado("PLANIFICADO");
+        pendiente.setOrigenDatos("REGISTRADO");
+
+        lote.getConsumos().add(migrado);
+        lote.getConsumos().add(manual);
+        lote.getConsumos().add(pendiente);
+
+        assertThat(lote.getConsumosMigrados()).isEqualTo(1);
+        assertThat(lote.getConsumosPendientes()).isEqualTo(1);
+        assertThat(lote.isConsumoConfirmado()).isFalse();
     }
 }

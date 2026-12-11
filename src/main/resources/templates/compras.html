@@ -245,8 +245,8 @@
                                                 <div class="small text-secondary mt-1 d-flex flex-wrap gap-3">
                                                     <span th:each="det, dStat : ${ord.detalles}" th:if="${dStat.index < 2}">
                                                         <span class="text-light" th:text="${det.material.nombre + ':'}"></span>
-                                                        <strong class="text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 2)}"></strong>
-                                                        <span th:text="${'/' + #numbers.formatDecimal(det.cantidadSolicitada, 1, 2) + ' ' + det.material.unidad.abreviatura}"></span>
+                                                        <strong class="text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 8)}"></strong>
+                                                        <span th:text="${'/' + #numbers.formatDecimal(det.cantidadSolicitada, 1, 8) + ' ' + det.material.unidad.abreviatura}"></span>
                                                     </span>
                                                     <span th:if="${#lists.size(ord.detalles) > 2}" class="text-warning"
                                                           th:text="${'+' + (#lists.size(ord.detalles) - 2) + ' más...'}"></span>
@@ -299,11 +299,11 @@
                                                     </div>
                                                     <div>
                                                         Recibido:
-                                                        <strong class="text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 2)}"></strong>
+                                                        <strong class="text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 8)}"></strong>
                                                         /
-                                                        <strong class="text-light" th:text="${#numbers.formatDecimal(det.cantidadSolicitada, 1, 2) + ' ' + det.material.unidad.abreviatura}"></strong>
+                                                        <strong class="text-light" th:text="${#numbers.formatDecimal(det.cantidadSolicitada, 1, 8) + ' ' + det.material.unidad.abreviatura}"></strong>
                                                         <span th:if="${det.cantidadPendiente > 0}" class="text-warning ms-2"
-                                                              th:text="${'(Faltan ' + #numbers.formatDecimal(det.cantidadPendiente, 1, 2) + ')'}"></span>
+                                                              th:text="${'(Faltan ' + #numbers.formatDecimal(det.cantidadPendiente, 1, 8) + ')'}"></span>
                                                     </div>
                                                 </div>
                                                 <div th:if="${ord.observacion != null and !#strings.isEmpty(ord.observacion)}"
@@ -363,7 +363,7 @@
                                     </td>
                                     <td class="small">
                                         <div th:each="dr : ${rec.detalles}" class="text-success fw-semibold"
-                                             th:text="${'+ ' + #numbers.formatDecimal(dr.cantidadRecibida, 1, 2) + ' ' + dr.detalleCompra.material.unidad.abreviatura + ' de ' + dr.detalleCompra.material.nombre}"></div>
+                                             th:text="${'+ ' + #numbers.formatDecimal(dr.cantidadRecibida, 1, 8) + ' ' + dr.detalleCompra.material.unidad.abreviatura + ' de ' + dr.detalleCompra.material.nombre}"></div>
                                     </td>
                                     <td class="small text-secondary" th:text="${rec.usuario.nombreUsuario}"></td>
                                 </tr>
@@ -431,7 +431,7 @@
                                     </select>
                                 </td>
                                 <td>
-                                    <input type="number" step="0.01" min="0.01" name="cantidades" value="1"
+                                    <input type="number" step="0.00000001" min="0.00000001" name="cantidades" value="1"
                                            class="form-control form-control-sm inp-cant" required oninput="recalcularCompra()">
                                 </td>
                                 <td>
@@ -519,12 +519,12 @@
                                     <div class="text-warning" style="font-size: 0.72rem;"
                                          th:text="${det.material.codigo + ' (' + det.material.unidad.abreviatura + ')'}"></div>
                                 </td>
-                                <td class="text-end small" th:text="${#numbers.formatDecimal(det.cantidadSolicitada, 1, 2)}"></td>
-                                <td class="text-end small text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 2)}"></td>
-                                <td class="text-end fw-bold text-warning" th:text="${#numbers.formatDecimal(det.cantidadPendiente, 1, 2)}"></td>
+                                <td class="text-end small" th:text="${#numbers.formatDecimal(det.cantidadSolicitada, 1, 8)}"></td>
+                                <td class="text-end small text-success" th:text="${#numbers.formatDecimal(det.cantidadRecibida, 1, 8)}"></td>
+                                <td class="text-end fw-bold text-warning" th:text="${#numbers.formatDecimal(det.cantidadPendiente, 1, 8)}"></td>
                                 <td>
                                     <input type="hidden" name="detalleIds" th:value="${det.idDetalleCompra}">
-                                    <input type="number" step="0.01" min="0"
+                                    <input type="number" step="0.00000001" min="0"
                                            th:max="${det.cantidadPendiente}"
                                            th:disabled="${det.cantidadPendiente == 0}"
                                            th:attr="data-pendiente=${det.cantidadPendiente}"

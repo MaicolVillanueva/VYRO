@@ -251,7 +251,7 @@
                                                 <div class="small text-secondary mt-1 d-flex flex-wrap gap-2">
                                                     <span th:each="det, dStat : ${ft.detalles}" th:if="${dStat.index < 3}"
                                                           class="badge bg-dark border border-secondary border-opacity-25 text-secondary fw-normal"
-                                                          th:text="${det.material.nombre + ': ' + #numbers.formatDecimal(det.cantidadOriginal, 1, 3) + ' ' + det.material.unidad.abreviatura + ' / ' + det.baseConsumoLegible}"></span>
+                                                          th:text="${det.material.nombre + ': ' + #numbers.formatDecimal(det.cantidadOriginal, 1, 8) + ' ' + det.material.unidad.abreviatura + ' / ' + det.baseConsumoLegible}"></span>
                                                     <span th:if="${#lists.size(ft.detalles) > 3}" class="text-warning"
                                                           th:text="${'+' + (#lists.size(ft.detalles) - 3) + ' más'}"></span>
                                                 </div>
@@ -342,13 +342,15 @@
                                                         <span class="text-warning ms-1" th:text="${det.material.codigo}"></span>
                                                     </td>
                                                     <td class="text-end small"
-                                                        th:text="${#numbers.formatDecimal(det.cantidadOriginal, 1, 3) + ' ' + det.material.unidad.abreviatura + ' / ' + det.baseConsumoLegible}"></td>
+                                                        th:text="${#numbers.formatDecimal(det.cantidadOriginal, 1, 8) + ' ' + det.material.unidad.abreviatura + ' / ' + det.baseConsumoLegible}"></td>
                                                     <td class="text-end small text-info"
-                                                        th:text="${#numbers.formatDecimal(det.consumoPorPar, 1, 6) + ' ' + det.material.unidad.abreviatura}"></td>
+                                                        th:text="${#numbers.formatDecimal(det.consumoPorPar, 1, 8) + ' ' + det.material.unidad.abreviatura}"></td>
                                                     <td class="text-end small text-secondary"
-                                                        th:text="${'S/ ' + #numbers.formatDecimal(det.material.costoPromedio, 1, 4)}"></td>
+                                                        th:title="${#numbers.formatDecimal(det.material.costoPromedio, 1, 8)}"
+                                                        th:text="${'S/ ' + #numbers.formatDecimal(det.material.costoPromedio, 1, 2)}"></td>
                                                     <td class="text-end small fw-bold text-warning"
-                                                        th:text="${'S/ ' + #numbers.formatDecimal(det.costoPorPar, 1, 4)}"></td>
+                                                        th:title="${#numbers.formatDecimal(det.costoPorPar, 1, 8)}"
+                                                        th:text="${'S/ ' + #numbers.formatDecimal(det.costoPorPar, 1, 2)}"></td>
                                                     <td>
                                                         <form th:if="${ft.estado}" th:action="@{/fichas/{id}/consumo-talla(id=${ft.idFicha})}"
                                                               method="post" class="d-flex gap-1 align-items-center">
@@ -357,13 +359,13 @@
                                                                 <option value="">Talla</option>
                                                                 <option th:each="t : ${tallas}" th:value="${t.idTalla}" th:text="${t.nombre}"></option>
                                                             </select>
-                                                            <input type="number" step="0.000001" min="0.000001" name="consumoPorPar"
+                                                            <input type="number" step="0.00000001" min="0.00000001" name="consumoPorPar"
                                                                    class="form-control form-control-sm" style="width: 92px;" placeholder="0" required>
                                                             <button class="btn btn-outline-info btn-sm py-0 px-2" title="Guardar consumo específico">+</button>
                                                         </form>
                                                         <div class="small text-secondary mt-1" th:if="${!#lists.isEmpty(det.consumosPorTalla)}">
                                                             <span th:each="ct : ${det.consumosPorTalla}" class="badge bg-info bg-opacity-25 text-info me-1"
-                                                                  th:text="${ct.talla.nombre + ': ' + #numbers.formatDecimal(ct.consumoPorPar, 1, 4)}"></span>
+                                                                  th:text="${ct.talla.nombre + ': ' + #numbers.formatDecimal(ct.consumoPorPar, 1, 8)}"></span>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -392,8 +394,8 @@
                             <i class="bi bi-calculator text-warning me-2"></i>¿Alcanzan tus materiales para fabricar un lote?
                         </div>
                         <div class="card-body">
-                            <form th:action="@{/fichas}" method="get" class="row g-3 align-items-end">
-                                <div class="col-md-6">
+                            <form id="formSimulacion" th:action="@{/fichas}" method="get" class="row g-3 align-items-end">
+                                <div class="col-md-4">
                                     <label class="form-label small">Modelo (con receta activa)</label>
                                     <select name="simModeloId" class="form-select form-select-sm" required>
                                         <option value="">-- Selecciona un modelo --</option>
@@ -403,10 +405,11 @@
                                                 th:text="${fa.modelo.codigo + ' - ' + fa.modelo.nombre + ' (Receta v' + fa.version + ' | S/ ' + #numbers.formatDecimal(fa.costoMaterialesPorPar, 1, 2) + '/par)'}"></option>
                                     </select>
                                 </div>
-                                <div class="col-md-4">
+                                <div class="col-md-2">
                                     <label class="form-label small">Cantidad a fabricar</label>
-                                    <input type="number" min="0.01" step="0.01" name="simCantidad" th:value="${simCantidad}"
+                                    <input type="number" min="0.00000001" step="0.00000001" name="simCantidad" th:value="${simCantidad}"
                                            class="form-control form-control-sm" required>
+                                    <div class="form-text">Pares enteros; docenas equivalentes a pares enteros.</div>
                                 </div>
                                 <div class="col-md-2">
                                     <label class="form-label small">Unidad</label>
@@ -415,7 +418,17 @@
                                         <option value="DOCENA" th:selected="${simBase == 'DOCENA'}">Docenas</option>
                                     </select>
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-2">
+                                    <label class="form-label small">Talla (opcional)</label>
+                                    <select name="simTallaId" class="form-select form-select-sm">
+                                        <option value="">Consumo general</option>
+                                        <option th:each="t : ${tallas}"
+                                                th:value="${t.idTalla}"
+                                                th:selected="${simTallaId != null and simTallaId == t.idTalla}"
+                                                th:text="${t.nombre}"></option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
                                     <button type="submit" class="btn btn-primary btn-sm w-100">
                                         <i class="bi bi-play-fill me-1"></i> Calcular Materiales
                                     </button>
@@ -428,6 +441,16 @@
 
                     <!-- RESULTADO DE LA CALCULADORA -->
                     <div th:if="${simulacion != null}" class="sf-stagger">
+                        <div th:if="${simulacion.advertenciaTallas != null}"
+                             class="alert alert-warning d-flex align-items-start gap-2 py-2">
+                            <i class="bi bi-info-circle-fill mt-1"></i>
+                            <div>
+                                <span th:text="${simulacion.advertenciaTallas}"></span>
+                                <span th:if="${simulacion.tallaSimulada != null}" class="d-block small">
+                                    Talla simulada: <strong th:text="${simulacion.tallaSimulada.nombre}"></strong>.
+                                </span>
+                            </div>
+                        </div>
                         <!-- Veredicto -->
                         <div class="p-3 px-4 rounded-4 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-3 border"
                              th:classappend="${simulacion.completo ? 'border-success border-opacity-50 bg-success bg-opacity-10' : 'border-warning border-opacity-50 bg-warning bg-opacity-10'}">
@@ -530,14 +553,14 @@
                                             <div class="text-warning" style="font-size: 0.72rem;" th:text="${lin.material.codigo}"></div>
                                         </td>
                                         <td class="text-end small text-secondary"
-                                            th:text="${#numbers.formatDecimal(lin.consumoPorPar, 1, 4) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                            th:text="${#numbers.formatDecimal(lin.consumoPorPar, 1, 8) + ' ' + lin.material.unidad.abreviatura}"></td>
                                         <td class="text-end fw-semibold"
-                                            th:text="${#numbers.formatDecimal(lin.requerido, 1, 2) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                            th:text="${#numbers.formatDecimal(lin.requerido, 1, 8) + ' ' + lin.material.unidad.abreviatura}"></td>
                                         <td class="text-end"
-                                            th:text="${#numbers.formatDecimal(lin.disponible, 1, 2) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                            th:text="${#numbers.formatDecimal(lin.disponible, 1, 8) + ' ' + lin.material.unidad.abreviatura}"></td>
                                         <td class="text-end fw-bold"
                                             th:classappend="${lin.suficiente ? 'text-secondary' : 'text-danger'}"
-                                            th:text="${#numbers.formatDecimal(lin.faltante, 1, 2) + ' ' + lin.material.unidad.abreviatura}"></td>
+                                            th:text="${#numbers.formatDecimal(lin.faltante, 1, 8) + ' ' + lin.material.unidad.abreviatura}"></td>
                                         <td class="text-center small fw-semibold" th:text="${lin.paresPosibles + ' pares'}"></td>
                                         <td class="text-center">
                                             <span th:if="${lin.suficiente}" class="badge bg-success bg-opacity-25 text-success">Alcanza</span>
@@ -591,13 +614,13 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-4">
                             <label class="form-label small">Mano de obra por par (S/)</label>
-                            <input type="number" min="0" step="0.0001" name="costoManoObraPorPar"
+                            <input type="number" min="0" step="0.00000001" name="costoManoObraPorPar"
                                    th:value="${fichaBase != null ? fichaBase.costoManoObraPorPar : 0}"
                                    class="form-control form-control-sm" oninput="recalcularCostoReceta()">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small">Otros gastos por par (S/)</label>
-                            <input type="number" min="0" step="0.0001" name="otrosGastosPorPar"
+                            <input type="number" min="0" step="0.00000001" name="otrosGastosPorPar"
                                    th:value="${fichaBase != null ? fichaBase.otrosGastosPorPar : 0}"
                                    class="form-control form-control-sm" oninput="recalcularCostoReceta()">
                         </div>
@@ -631,11 +654,11 @@
                                             <option th:each="mat : ${materiales}" th:value="${mat.idMaterial}"
                                                     th:selected="${mat.idMaterial == det.material.idMaterial}"
                                                     th:attr="data-costo=${mat.costoPromedio}"
-                                                    th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ' | S/ ' + #numbers.formatDecimal(mat.costoPromedio, 1, 4) + ')'}"></option>
+                                                    th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ' | S/ ' + #numbers.formatDecimal(mat.costoPromedio, 1, 2) + ')'}"></option>
                                         </select>
                                     </td>
                                     <td>
-                                        <input type="number" step="0.000001" min="0.000001" name="cantidadesOriginales"
+                                        <input type="number" step="0.00000001" min="0.00000001" name="cantidadesOriginales"
                                                th:value="${det.cantidadOriginal}"
                                                class="form-control form-control-sm inp-cant-ficha" required oninput="recalcularCostoReceta()">
                                     </td>
@@ -659,11 +682,11 @@
                                         <option value="" data-costo="0">-- Selecciona material --</option>
                                         <option th:each="mat : ${materiales}" th:value="${mat.idMaterial}"
                                                 th:attr="data-costo=${mat.costoPromedio}"
-                                                th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ' | S/ ' + #numbers.formatDecimal(mat.costoPromedio, 1, 4) + ')'}"></option>
+                                                th:text="${mat.codigo + ' - ' + mat.nombre + ' (' + mat.unidad.abreviatura + ' | S/ ' + #numbers.formatDecimal(mat.costoPromedio, 1, 2) + ')'}"></option>
                                     </select>
                                 </td>
                                 <td>
-                                    <input type="number" step="0.000001" min="0.000001" name="cantidadesOriginales" value="1"
+                                    <input type="number" step="0.00000001" min="0.00000001" name="cantidadesOriginales" value="1"
                                            class="form-control form-control-sm inp-cant-ficha" required oninput="recalcularCostoReceta()">
                                 </td>
                                 <td>
@@ -794,7 +817,7 @@
             const base = fila.querySelector('.sel-base-ficha').value;
             const cantPorPar = base === 'DOCENA' ? cantOriginal / 12 : cantOriginal;
             const sub = costoUnit * cantPorPar;
-            fila.querySelector('.cel-costo-par').textContent = 'S/ ' + sub.toFixed(4);
+            fila.querySelector('.cel-costo-par').textContent = 'S/ ' + sub.toFixed(2);
             materiales += sub;
         });
         const manoObra = parseFloat(document.querySelector('input[name="costoManoObraPorPar"]').value || '0');
@@ -811,7 +834,7 @@
         nueva.querySelector('.sel-mat-ficha').selectedIndex = 0;
         nueva.querySelector('.inp-cant-ficha').value = 1;
         nueva.querySelector('.sel-base-ficha').value = 'PAR';
-        nueva.querySelector('.cel-costo-par').textContent = 'S/ 0.0000';
+        nueva.querySelector('.cel-costo-par').textContent = 'S/ 0.00';
         tbody.appendChild(nueva);
     }
 
@@ -826,6 +849,25 @@
     document.addEventListener('DOMContentLoaded', () => {
         contarRecetas();
         recalcularCostoReceta();
+        const formSim = document.getElementById('formSimulacion');
+        if (formSim) {
+            formSim.addEventListener('submit', (ev) => {
+                const cant = parseFloat(formSim.querySelector('input[name="simCantidad"]').value || '0');
+                const base = (formSim.querySelector('select[name="simBase"]').value || 'PAR').toUpperCase();
+                if (!Number.isFinite(cant) || cant <= 0) {
+                    ev.preventDefault();
+                    alert('La cantidad a fabricar debe ser mayor a cero.');
+                    return;
+                }
+                const pares = base === 'DOCENA' ? cant * 12 : cant;
+                if (Math.abs(pares - Math.round(pares)) > 1e-9) {
+                    ev.preventDefault();
+                    alert(base === 'DOCENA'
+                        ? 'La cantidad en docenas debe equivaler a un número entero de pares.'
+                        : 'La cantidad en pares debe ser un número entero.');
+                }
+            });
+        }
         if (autoAbrirFichaBase) {
             new bootstrap.Modal(document.getElementById('modalNuevaFicha')).show();
         }

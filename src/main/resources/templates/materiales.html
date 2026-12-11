@@ -236,7 +236,7 @@
                                                           th:text="${inv.material.unidad.nombre + ' (' + inv.material.unidad.abreviatura + ')'}"></span>
 
                                                     <span class="text-secondary">
-                                                        Mínimo: <strong class="text-light" th:text="${#numbers.formatDecimal(inv.stockMinimo, 1, 2)}"></strong>
+                                                        Mínimo: <strong class="text-light" th:text="${#numbers.formatDecimal(inv.stockMinimo, 1, 8)}"></strong>
                                                     </span>
                                                 </div>
 
@@ -252,7 +252,7 @@
                                                 <div class="sf-metric-label">Stock Actual</div>
                                                 <div class="sf-metric-value"
                                                      th:classappend="${estMat == 'BAJO' ? 'text-danger' : 'text-white'}">
-                                                    <span th:text="${#numbers.formatDecimal(inv.stockActual, 1, 2)}">0.00</span>
+                                                    <span th:text="${#numbers.formatDecimal(inv.stockActual, 1, 8)}">0.00</span>
                                                     <span class="small text-secondary fw-normal" th:text="${inv.material.unidad.abreviatura}"></span>
                                                 </div>
                                             </div>
@@ -273,7 +273,7 @@
                                                 <button th:if="${inv.material.estado}"
                                                         type="button" class="btn btn-outline-info btn-sm px-2"
                                                         th:attr="data-id=${inv.material.idMaterial},
-                                                                 data-label=${inv.material.codigo + ' — ' + inv.material.nombre + ' (Quedan: ' + #numbers.formatDecimal(inv.stockActual, 1, 2) + ' ' + inv.material.unidad.abreviatura + ')'}"
+                                                                 data-label=${inv.material.codigo + ' — ' + inv.material.nombre + ' (Quedan: ' + #numbers.formatDecimal(inv.stockActual, 1, 8) + ' ' + inv.material.unidad.abreviatura + ')'}"
                                                         onclick="abrirModalMovMaterial(this)" title="Registrar entrada o salida">
                                                     <i class="bi bi-arrow-left-right me-1"></i> Stock
                                                 </button>
@@ -455,12 +455,15 @@
                                               th:text="${mov.tipoMovimiento == 'ENTRADA_COMPRA' ? 'Compra' :
                                                         (mov.tipoMovimiento == 'SALIDA_PRODUCCION' ? 'Uso en taller' :
                                                         (mov.tipoMovimiento == 'ENTRADA_AJUSTE' ? 'Ingreso / Ajuste' : 'Salida / Merma'))}"></span>
+                                        <span th:if="${mov.costoEstimado}" class="badge bg-secondary bg-opacity-25 text-secondary"
+                                              title="Costo reconstruido por migración, no capturado al momento del movimiento">Costo estimado</span>
+                                        <span th:if="${mov.origenDatos == 'MIGRADO'}" class="badge bg-secondary bg-opacity-25 text-secondary">Dato migrado</span>
                                     </td>
                                     <td class="text-end fw-bold"
                                         th:classappend="${#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? 'text-success' : 'text-danger'}"
-                                        th:text="${(#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? '+' : '-') + #numbers.formatDecimal(mov.cantidad, 1, 2) + ' ' + mov.material.unidad.abreviatura}"></td>
+                                        th:text="${(#strings.startsWith(mov.tipoMovimiento, 'ENTRADA') ? '+' : '-') + #numbers.formatDecimal(mov.cantidad, 1, 8) + ' ' + mov.material.unidad.abreviatura}"></td>
                                     <td class="text-center small text-secondary"
-                                        th:text="${#numbers.formatDecimal(mov.stockAnterior, 1, 2) + ' → ' + #numbers.formatDecimal(mov.stockNuevo, 1, 2)}"></td>
+                                        th:text="${#numbers.formatDecimal(mov.stockAnterior, 1, 8) + ' → ' + #numbers.formatDecimal(mov.stockNuevo, 1, 8)}"></td>
                                     <td class="small text-secondary" th:text="${mov.motivo}"></td>
                                     <td class="small text-secondary" th:text="${mov.usuario.nombreUsuario}"></td>
                                 </tr>
@@ -514,13 +517,13 @@
                     <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label small">Costo promedio (S/)</label>
-                            <input type="number" step="0.0001" min="0" name="costoPromedio" id="matCosto"
+                            <input type="number" step="0.00000001" min="0" name="costoPromedio" id="matCosto"
                                    class="form-control form-control-sm"
                                    th:value="${materialForm.costoPromedio != null ? materialForm.costoPromedio : 0}" required>
                         </div>
                         <div class="col-6">
                             <label class="form-label small">Stock mínimo de alerta</label>
-                            <input type="number" step="0.000001" min="0" name="stockMinimo" id="matMinimo"
+                            <input type="number" step="0.00000001" min="0" name="stockMinimo" id="matMinimo"
                                    class="form-control form-control-sm"
                                    th:value="${stockMinimoForm != null ? stockMinimoForm : 10}" required>
                         </div>
@@ -528,7 +531,7 @@
 
                     <div class="mb-3">
                         <label class="form-label small">Stock inicial real (solo al crear)</label>
-                        <input type="number" step="0.000001" min="0" name="stockInicial" id="matStockInicial"
+                        <input type="number" step="0.00000001" min="0" name="stockInicial" id="matStockInicial"
                                class="form-control form-control-sm" value="0">
                         <div class="form-text">Si ya tienes material en almacén, regístralo aquí. Quedará como movimiento de entrada con el costo actual.</div>
                     </div>
@@ -578,7 +581,7 @@
                     <div class="row g-2 mb-3">
                         <div class="col-5">
                             <label class="form-label small">Cantidad</label>
-                            <input type="number" step="0.000001" min="0.000001" name="cantidad" class="form-control form-control-sm" required>
+                            <input type="number" step="0.00000001" min="0.00000001" name="cantidad" class="form-control form-control-sm" required>
                         </div>
                         <div class="col-7">
                             <label class="form-label small">Detalle / Nota (opcional)</label>

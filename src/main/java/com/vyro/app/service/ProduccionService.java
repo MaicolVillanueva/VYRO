@@ -65,8 +65,11 @@ public class ProduccionService {
         this.catalogoService = catalogoService;
     }
 
+    @Transactional(readOnly = true)
     public List<OrdenProduccion> listarOrdenes() {
-        return ordenRepo.findAllByOrderByFechaCreacionDesc();
+        List<OrdenProduccion> ordenes = ordenRepo.findAllByOrderByFechaCreacionDesc();
+        ordenes.forEach(this::inicializarOrden);
+        return ordenes;
     }
 
     @Transactional(readOnly = true)
@@ -83,8 +86,11 @@ public class ProduccionService {
         return lotes;
     }
 
+    @Transactional(readOnly = true)
     public List<ControlCalidad> listarControles() {
-        return controlRepo.findTop30ByOrderByFechaDesc();
+        List<ControlCalidad> controles = controlRepo.findTop30ByOrderByFechaDesc();
+        controles.forEach(this::inicializarControl);
+        return controles;
     }
 
     public List<TipoDefecto> listarTiposDefecto() {

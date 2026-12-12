@@ -639,6 +639,121 @@ public class ProduccionService {
         }
     }
 
+    /**
+     * Inicializa las relaciones que usan la vista de produccion.
+     * Se ejecuta dentro de la transaccion de listarOrdenes porque
+     * spring.jpa.open-in-view esta deshabilitado.
+     */
+    private void inicializarOrden(OrdenProduccion orden) {
+        if (orden == null) {
+            return;
+        }
+        if (orden.getPedido() != null) {
+            orden.getPedido().getCodigo();
+            if (orden.getPedido().getCliente() != null) {
+                orden.getPedido().getCliente().getNombreRazonSocial();
+            }
+        }
+        if (orden.getUsuario() != null) {
+            orden.getUsuario().getNombreUsuario();
+        }
+        orden.getDetalles().forEach(det -> {
+            if (det.getVariante() != null) {
+                det.getVariante().getCodigoSku();
+                det.getVariante().getImagenEfectiva();
+                det.getVariante().getPrecioEfectivo();
+                if (det.getVariante().getModelo() != null) {
+                    det.getVariante().getModelo().getNombre();
+                    det.getVariante().getModelo().getCodigo();
+                }
+                if (det.getVariante().getTalla() != null) {
+                    det.getVariante().getTalla().getNombre();
+                    det.getVariante().getTalla().getOrden();
+                }
+                if (det.getVariante().getColor() != null) {
+                    det.getVariante().getColor().getNombre();
+                    det.getVariante().getColor().getEstiloSwatch();
+                }
+            }
+            if (det.getFicha() != null) {
+                det.getFicha().getVersion();
+                det.getFicha().getCostoManoObraPorPar();
+                det.getFicha().getOtrosGastosPorPar();
+                det.getFicha().getDetalles().forEach(df -> {
+                    if (df.getMaterial() != null) {
+                        df.getMaterial().getNombre();
+                        df.getMaterial().getCostoPromedio();
+                        if (df.getMaterial().getUnidad() != null) {
+                            df.getMaterial().getUnidad().getAbreviatura();
+                        }
+                    }
+                    df.getConsumosPorTalla().forEach(consumo -> {
+                        consumo.getConsumoPorPar();
+                        if (consumo.getTalla() != null) {
+                            consumo.getTalla().getNombre();
+                        }
+                    });
+                });
+            }
+            det.getLotes().forEach(lote -> {
+                lote.getCantidadProgramada();
+                lote.getEstado();
+            });
+            det.getRequerimientos().forEach(req -> {
+                req.getCantidadRequerida();
+                req.getCantidadDisponible();
+                req.getCantidadFaltante();
+                if (req.getMaterial() != null) {
+                    req.getMaterial().getNombre();
+                    if (req.getMaterial().getUnidad() != null) {
+                        req.getMaterial().getUnidad().getAbreviatura();
+                    }
+                }
+            });
+        });
+    }
+
+    private void inicializarControl(ControlCalidad control) {
+        if (control == null) {
+            return;
+        }
+        if (control.getLote() != null) {
+            LoteProduccion lote = control.getLote();
+            lote.getCodigo();
+            lote.getEstado();
+            lote.getCantidadProgramada();
+            if (lote.getDetalleOp() != null) {
+                DetalleOrdenProduccion det = lote.getDetalleOp();
+                det.getCantidadSolicitada();
+                det.getCantidadProducida();
+                det.getCantidadPendiente();
+                if (det.getVariante() != null) {
+                    det.getVariante().getCodigoSku();
+                    det.getVariante().getImagenEfectiva();
+                    if (det.getVariante().getModelo() != null) {
+                        det.getVariante().getModelo().getNombre();
+                    }
+                    if (det.getVariante().getTalla() != null) {
+                        det.getVariante().getTalla().getNombre();
+                    }
+                    if (det.getVariante().getColor() != null) {
+                        det.getVariante().getColor().getNombre();
+                        det.getVariante().getColor().getEstiloSwatch();
+                    }
+                }
+                if (det.getOrdenProduccion() != null) {
+                    det.getOrdenProduccion().getCodigo();
+                }
+            }
+        }
+        control.getDefectos().forEach(defecto -> {
+            defecto.getCantidad();
+            if (defecto.getTipoDefecto() != null) {
+                defecto.getTipoDefecto().getNombre();
+            }
+        });
+    }
+
     private void inicializarLote(LoteProduccion lote) {
         if (lote == null) return;
         if (lote.getDetalleOp() != null) {

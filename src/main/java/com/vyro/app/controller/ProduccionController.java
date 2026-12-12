@@ -2,8 +2,8 @@ package com.vyro.app.controller;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.service.CatalogoService;
-import com.vyro.app.service.PedidoService;
 import com.vyro.app.service.ProduccionService;
+import com.vyro.app.service.ReservaService;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -21,15 +21,15 @@ import java.util.Map;
 public class ProduccionController {
 
     private final ProduccionService produccionService;
-    private final PedidoService pedidoService;
     private final CatalogoService catalogoService;
+    private final ReservaService reservaService;
 
     public ProduccionController(ProduccionService produccionService,
-                                PedidoService pedidoService,
-                                CatalogoService catalogoService) {
+                                CatalogoService catalogoService,
+                                ReservaService reservaService) {
         this.produccionService = produccionService;
-        this.pedidoService = pedidoService;
         this.catalogoService = catalogoService;
+        this.reservaService = reservaService;
     }
 
     @GetMapping
@@ -66,9 +66,10 @@ public class ProduccionController {
                 ? BigDecimal.valueOf(totalAprobados * 100.0).divide(BigDecimal.valueOf(totalRevisados), 1, RoundingMode.HALF_UP)
                 : BigDecimal.valueOf(100);
 
-        List<Pedido> pedidosFabricables = pedidoService.listarPedidos().stream()
-                .filter(p -> !"ENTREGADO".equals(p.getEstado()) && !"CANCELADO".equals(p.getEstado()))
-                .toList();
+        List<ReservaService.PedidoAtencion> pedidosAtencion = reservaService.listarPedidosPorAtender();
+        long pedidosPendientes = pedidosAtencion.stream()
+                .filter(p -> !ReservaService.ATENCION_LISTO.equals(p.estadoAtencion()))
+                .count();
 
         model.addAttribute("tabActiva", tab);
         model.addAttribute("ordenes", ordenes);
@@ -77,7 +78,8 @@ public class ProduccionController {
         model.addAttribute("controles", controles);
         model.addAttribute("tiposDefecto", produccionService.listarTiposDefecto());
         model.addAttribute("etapas", produccionService.listarEtapas());
-        model.addAttribute("pedidosFabricables", pedidosFabricables);
+        model.addAttribute("pedidosAtencion", pedidosAtencion);
+        model.addAttribute("pedidosPendientes", pedidosPendientes);
         model.addAttribute("inventarios", catalogoService.listarInventario());
         model.addAttribute("maxProducible", maxProducible);
         model.addAttribute("materialLimitante", materialLimitante);
@@ -116,6 +118,14 @@ public class ProduccionController {
             ra.addFlashAttribute("error", e.getMessage());
         }
         return "redirect:/produccion?tab=ordenes";
+    }
+
+    @PostMapping("/pedidos/renovar-reservas")
+    public String renovarReservas(RedirectAttributes ra) {
+        int reservados = reservaService.renovarReservasPendientes();
+        ra.addFlashAttribute("exito",
+                "Reservas actualizadas con el stock actual: " + reservados + " pares reservados.");
+        return "redirect:/produccion?tab=pedidos";
     }
 
     @PostMapping("/detalles/{id}/recalcular")

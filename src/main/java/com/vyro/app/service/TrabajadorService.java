@@ -2,6 +2,7 @@ package com.vyro.app.service;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
+import com.vyro.app.util.CalculoPagoTrabajo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,17 +20,20 @@ public class TrabajadorService {
     private final ModalidadPagoRepository modalidadRepo;
     private final TrabajadorRepository trabajadorRepo;
     private final TarifaTrabajadorRepository tarifaRepo;
+    private final ModeloRepository modeloRepo;
 
     public TrabajadorService(AreaRepository areaRepo,
                              EtapaProduccionRepository etapaRepo,
                              ModalidadPagoRepository modalidadRepo,
                              TrabajadorRepository trabajadorRepo,
-                             TarifaTrabajadorRepository tarifaRepo) {
+                             TarifaTrabajadorRepository tarifaRepo,
+                             ModeloRepository modeloRepo) {
         this.areaRepo = areaRepo;
         this.etapaRepo = etapaRepo;
         this.modalidadRepo = modalidadRepo;
         this.trabajadorRepo = trabajadorRepo;
         this.tarifaRepo = tarifaRepo;
+        this.modeloRepo = modeloRepo;
     }
 
     public List<Area> listarAreasActivas() {
@@ -44,6 +48,10 @@ public class TrabajadorService {
         return modalidadRepo.findByEstadoTrueOrderByIdModalidadAsc();
     }
 
+    public List<Modelo> listarModelosActivos() {
+        return modeloRepo.findByEstadoTrueOrderByNombreAsc();
+    }
+
     public List<Trabajador> listarTodos() {
         return trabajadorRepo.findAllByOrderByEstadoDescApellidosAscNombresAsc();
     }
@@ -56,6 +64,7 @@ public class TrabajadorService {
         return trabajadorRepo.findById(id);
     }
 
+    @Transactional(readOnly = true)
     public List<TarifaTrabajador> listarTarifas() {
         return tarifaRepo.findAllByOrderByEstadoDescFechaInicioDesc();
     }
@@ -103,12 +112,27 @@ public class TrabajadorService {
     @Transactional
     public void asignarTarifa(Integer idTrabajador, Integer idModalidad, Integer idEtapa,
                               BigDecimal monto, LocalDate fechaInicio) {
+        asignarTarifa(idTrabajador, null, idModalidad, idEtapa, monto, fechaInicio,
+                CalculoPagoTrabajo.BASE_PAR, CalculoPagoTrabajo.TIPO_TRABAJADOS,
+                CalculoPagoTrabajo.REGLA_FRACCION_EXACTA, "SEGUN_LIQUIDACION");
+    }
+
+    @Transactional
+    public void asignarTarifa(Integer idTrabajador, Integer idModelo, Integer idModalidad,
+                              Integer idEtapa, BigDecimal monto, LocalDate fechaInicio,
+                              String baseCalculo, String tipoCantidadPago,
+                              String reglaFraccion, String frecuenciaPago) {
         if (monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("El monto de la tarifa debe ser mayor a cero.");
         }
+        if (idTrabajador == null && idModelo == null) {
+            throw new IllegalArgumentException("Selecciona un trabajador, un modelo o ambos para la tarifa.");
+        }
 
-        Trabajador trabajador = trabajadorRepo.findById(idTrabajador)
-                .orElseThrow(() -> new IllegalArgumentException("Trabajador no encontrado."));
+        Trabajador trabajador = idTrabajador != null ? trabajadorRepo.findById(idTrabajador)
+                .orElseThrow(() -> new IllegalArgumentException("Trabajador no encontrado.")) : null;
+        Modelo modelo = idModelo != null ? modeloRepo.findById(idModelo)
+                .orElseThrow(() -> new IllegalArgumentException("Modelo no encontrado.")) : null;
         ModalidadPago modalidad = modalidadRepo.findById(idModalidad)
                 .orElseThrow(() -> new IllegalArgumentException("Modalidad de pago no encontrada."));
         EtapaProduccion etapa = (idEtapa != null)
@@ -116,12 +140,26 @@ public class TrabajadorService {
                 : null;
 
         LocalDate inicio = (fechaInicio != null) ? fechaInicio : LocalDate.now();
+        String base = CalculoPagoTrabajo.normalizarBase(baseCalculo);
+        String tipo = CalculoPagoTrabajo.normalizarTipoCantidad(tipoCantidadPago);
+        String regla = CalculoPagoTrabajo.normalizarRegla(reglaFraccion);
+        String frecuencia = frecuenciaPago == null || frecuenciaPago.isBlank()
+                ? "SEGUN_LIQUIDACION" : frecuenciaPago.trim().toUpperCase();
+        if (!List.of("SEGUN_LIQUIDACION", "SEMANAL", "QUINCENAL", "MENSUAL").contains(frecuencia)) {
+            throw new IllegalArgumentException("Frecuencia de pago no válida.");
+        }
 
-        // Si ya tenía una tarifa activa con la misma modalidad y etapa, se cierra su vigencia para conservar historial
-        List<TarifaTrabajador> activas = tarifaRepo.findByTrabajadorIdTrabajadorAndEstadoTrue(idTrabajador);
+        // Cierra la vigencia de la tarifa activa equivalente, conservando historial.
+        List<TarifaTrabajador> activas = tarifaRepo.findByEstadoTrueOrderByIdTarifaDesc();
         for (TarifaTrabajador previa : activas) {
+            Integer trabajadorPrevioId = previa.getTrabajador() != null
+                    ? previa.getTrabajador().getIdTrabajador() : null;
+            Integer modeloPrevioId = previa.getModelo() != null
+                    ? previa.getModelo().getIdModelo() : null;
             Integer etapaPreviaId = previa.getEtapa() != null ? previa.getEtapa().getIdEtapa() : null;
-            if (previa.getModalidad().getIdModalidad().equals(idModalidad)
+            if (Objects.equals(trabajadorPrevioId, idTrabajador)
+                    && Objects.equals(modeloPrevioId, idModelo)
+                    && previa.getModalidad().getIdModalidad().equals(idModalidad)
                     && Objects.equals(etapaPreviaId, idEtapa)) {
                 previa.setEstado(false);
                 previa.setFechaFin(inicio);
@@ -131,11 +169,16 @@ public class TrabajadorService {
 
         TarifaTrabajador nueva = new TarifaTrabajador();
         nueva.setTrabajador(trabajador);
+        nueva.setModelo(modelo);
         nueva.setModalidad(modalidad);
         nueva.setEtapa(etapa);
         nueva.setMonto(monto);
         nueva.setFechaInicio(inicio);
         nueva.setEstado(true);
+        nueva.setBaseCalculo(base);
+        nueva.setTipoCantidadPago(tipo);
+        nueva.setReglaFraccion(regla);
+        nueva.setFrecuenciaPago(frecuencia);
         tarifaRepo.save(nueva);
     }
 

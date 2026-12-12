@@ -25,6 +25,7 @@ public class VentaService {
     private final InventarioProductoRepository inventarioRepo;
     private final MovimientoProductoRepository movimientoRepo;
     private final UsuarioRepository usuarioRepo;
+    private final ReservaService reservaService;
 
     public VentaService(VentaRepository ventaRepo,
                         PagoClienteRepository pagoRepo,
@@ -33,7 +34,8 @@ public class VentaService {
                         ProductoVarianteRepository varianteRepo,
                         InventarioProductoRepository inventarioRepo,
                         MovimientoProductoRepository movimientoRepo,
-                        UsuarioRepository usuarioRepo) {
+                        UsuarioRepository usuarioRepo,
+                        ReservaService reservaService) {
         this.ventaRepo = ventaRepo;
         this.pagoRepo = pagoRepo;
         this.clienteRepo = clienteRepo;
@@ -42,6 +44,7 @@ public class VentaService {
         this.inventarioRepo = inventarioRepo;
         this.movimientoRepo = movimientoRepo;
         this.usuarioRepo = usuarioRepo;
+        this.reservaService = reservaService;
     }
 
     @Transactional(readOnly = true)
@@ -316,10 +319,12 @@ public class VentaService {
             pagoRepo.save(pago);
         }
 
-        // Si provenía de un pedido, actualizar estado del pedido a ENTREGADO
+        // Si provenía de un pedido, se consumen las reservas al entregar.
         if (pedido != null) {
             pedido.setEstado("ENTREGADO");
+            pedido.setFechaEntregaReal(LocalDateTime.now());
             pedidoRepo.save(pedido);
+            reservaService.consumirPedido(pedido.getIdPedido(), "Venta " + venta.getCodigo());
         }
     }
 

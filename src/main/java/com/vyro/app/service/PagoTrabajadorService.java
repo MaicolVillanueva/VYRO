@@ -2,6 +2,7 @@ package com.vyro.app.service;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
+import com.vyro.app.util.CalculoPagoTrabajo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -10,10 +11,16 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 @Service
 public class PagoTrabajadorService {
+
+    private static final List<String> FRECUENCIAS_VALIDAS =
+            List.of("SEGUN_LIQUIDACION", "SEMANAL", "QUINCENAL", "MENSUAL");
 
     private final TrabajadorRepository trabajadorRepo;
     private final TarifaTrabajadorRepository tarifaRepo;
@@ -22,6 +29,9 @@ public class PagoTrabajadorService {
     private final LiquidacionTrabajadorRepository liquidacionRepo;
     private final PagoTrabajadorRepository pagoRepo;
     private final UsuarioRepository usuarioRepo;
+    private final ModeloRepository modeloRepo;
+    private final EtapaProduccionRepository etapaRepo;
+    private final LoteProduccionRepository loteRepo;
 
     public PagoTrabajadorService(TrabajadorRepository trabajadorRepo,
                                  TarifaTrabajadorRepository tarifaRepo,
@@ -29,7 +39,10 @@ public class PagoTrabajadorService {
                                  MovimientoTrabajadorRepository movimientoRepo,
                                  LiquidacionTrabajadorRepository liquidacionRepo,
                                  PagoTrabajadorRepository pagoRepo,
-                                 UsuarioRepository usuarioRepo) {
+                                 UsuarioRepository usuarioRepo,
+                                 ModeloRepository modeloRepo,
+                                 EtapaProduccionRepository etapaRepo,
+                                 LoteProduccionRepository loteRepo) {
         this.trabajadorRepo = trabajadorRepo;
         this.tarifaRepo = tarifaRepo;
         this.registroRepo = registroRepo;
@@ -37,36 +50,69 @@ public class PagoTrabajadorService {
         this.liquidacionRepo = liquidacionRepo;
         this.pagoRepo = pagoRepo;
         this.usuarioRepo = usuarioRepo;
+        this.modeloRepo = modeloRepo;
+        this.etapaRepo = etapaRepo;
+        this.loteRepo = loteRepo;
     }
 
+    @Transactional(readOnly = true)
     public List<TarifaTrabajador> listarTarifasActivas() {
-        return tarifaRepo.findByEstadoTrueOrderByTrabajadorApellidosAsc();
+        return tarifaRepo.findByEstadoTrueOrderByIdTarifaDesc();
     }
 
+    @Transactional(readOnly = true)
     public List<RegistroTrabajo> listarTrabajos(Integer trabajadorId) {
-        return trabajadorId != null
+        List<RegistroTrabajo> registros = trabajadorId != null
                 ? registroRepo.findByTrabajadorIdTrabajadorOrderByFechaDesc(trabajadorId)
                 : registroRepo.findTop40ByOrderByFechaDesc();
+        registros.forEach(this::inicializarRegistro);
+        return registros;
     }
 
+    @Transactional(readOnly = true)
     public List<MovimientoTrabajador> listarMovimientos(Integer trabajadorId) {
-        return trabajadorId != null
+        List<MovimientoTrabajador> movimientos = trabajadorId != null
                 ? movimientoRepo.findByTrabajadorIdTrabajadorOrderByFechaDesc(trabajadorId)
                 : movimientoRepo.findTop30ByOrderByFechaDesc();
+        movimientos.forEach(m -> {
+            if (m.getTrabajador() != null) m.getTrabajador().getNombreCompleto();
+            if (m.getUsuario() != null) m.getUsuario().getNombreUsuario();
+        });
+        return movimientos;
     }
 
+    @Transactional(readOnly = true)
     public List<LiquidacionTrabajador> listarLiquidaciones(Integer trabajadorId) {
-        return trabajadorId != null
+        List<LiquidacionTrabajador> liquidaciones = trabajadorId != null
                 ? liquidacionRepo.findByTrabajadorIdTrabajadorOrderByFechaGeneracionDesc(trabajadorId)
                 : liquidacionRepo.findAllByOrderByFechaGeneracionDesc();
+        liquidaciones.forEach(liq -> {
+            if (liq.getTrabajador() != null) liq.getTrabajador().getNombreCompleto();
+            liq.getPagos().forEach(p -> {
+                if (p.getUsuario() != null) p.getUsuario().getNombreUsuario();
+            });
+        });
+        return liquidaciones;
     }
 
+    @Transactional(readOnly = true)
     public List<PagoTrabajador> listarPagos(Integer trabajadorId) {
-        return trabajadorId != null
+        List<PagoTrabajador> pagos = trabajadorId != null
                 ? pagoRepo.findByLiquidacionTrabajadorIdTrabajadorOrderByFechaDesc(trabajadorId)
                 : pagoRepo.findTop30ByOrderByFechaDesc();
+        pagos.forEach(p -> {
+            if (p.getUsuario() != null) p.getUsuario().getNombreUsuario();
+            if (p.getLiquidacion() != null) {
+                p.getLiquidacion().getEstado();
+                if (p.getLiquidacion().getTrabajador() != null) {
+                    p.getLiquidacion().getTrabajador().getNombreCompleto();
+                }
+            }
+        });
+        return pagos;
     }
 
+    @Transactional(readOnly = true)
     public BigDecimal totalSinLiquidar(Integer trabajadorId) {
         return registroRepo.findByLiquidacionIsNullOrderByFechaDesc().stream()
                 .filter(r -> trabajadorId == null || r.getTrabajador().getIdTrabajador().equals(trabajadorId))
@@ -74,6 +120,7 @@ public class PagoTrabajadorService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    @Transactional(readOnly = true)
     public BigDecimal totalAdelantosPendientes(Integer trabajadorId) {
         return movimientoRepo.findByAplicadoFalseOrderByFechaDesc().stream()
                 .filter(m -> trabajadorId == null || m.getTrabajador().getIdTrabajador().equals(trabajadorId))
@@ -81,6 +128,7 @@ public class PagoTrabajadorService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    @Transactional(readOnly = true)
     public BigDecimal totalPorPagarLiquidaciones(Integer trabajadorId) {
         return listarLiquidaciones(trabajadorId).stream()
                 .filter(l -> !"ANULADO".equals(l.getEstado()))
@@ -88,6 +136,11 @@ public class PagoTrabajadorService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    /**
+     * Registro manual compatible con la pantalla anterior. La cantidad se
+     * interpreta en la unidad de la tarifa (par o docena) y se aplican las
+     * reglas configuradas.
+     */
     @Transactional
     public void registrarTrabajo(Integer idTrabajador, Integer idTarifa, BigDecimal cantidad,
                                  LocalDate fechaTrabajo, String observacion) {
@@ -100,29 +153,259 @@ public class PagoTrabajadorService {
         TarifaTrabajador tarifa = tarifaRepo.findById(idTarifa)
                 .orElseThrow(() -> new IllegalArgumentException("Tarifa no encontrada."));
 
-        if (!tarifa.getTrabajador().getIdTrabajador().equals(idTrabajador)) {
+        if (tarifa.getTrabajador() != null
+                && !tarifa.getTrabajador().getIdTrabajador().equals(idTrabajador)) {
             throw new IllegalArgumentException("La tarifa seleccionada no pertenece a ese trabajador.");
         }
         if (!Boolean.TRUE.equals(tarifa.getEstado())) {
             throw new IllegalArgumentException("No se puede registrar trabajo con una tarifa histórica o cerrada.");
         }
 
-        BigDecimal montoGenerado = cantidad.multiply(tarifa.getMonto()).setScale(2, RoundingMode.HALF_UP);
-        LocalDateTime fechaRegistro = (fechaTrabajo != null)
-                ? LocalDateTime.of(fechaTrabajo, LocalTime.NOON)
-                : LocalDateTime.now();
+        String base = CalculoPagoTrabajo.normalizarBase(tarifa.getBaseCalculo());
+        int pares = CalculoPagoTrabajo.BASE_DOCENA.equals(base)
+                ? cantidad.multiply(java.math.BigDecimal.valueOf(12))
+                    .setScale(0, RoundingMode.HALF_UP).intValue()
+                : cantidad.setScale(0, RoundingMode.HALF_UP).intValue();
+        if (pares <= 0) {
+            throw new IllegalArgumentException("La cantidad equivale a cero pares.");
+        }
 
-        RegistroTrabajo reg = new RegistroTrabajo();
-        reg.setTrabajador(trabajador);
-        reg.setTarifa(tarifa);
-        reg.setEtapa(tarifa.getEtapa());
-        reg.setFecha(fechaRegistro);
-        reg.setCantidad(cantidad);
-        reg.setUnidadCalculo(tarifa.getModalidad().getNombre());
-        reg.setMontoGenerado(montoGenerado);
-        reg.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : null);
+        CalculoPagoTrabajo.Resultado resultado = CalculoPagoTrabajo.calcular(
+                pares, pares, pares, 0, 0,
+                tarifa.getMonto(), base,
+                tarifa.getTipoCantidadPago(), tarifa.getReglaFraccion());
 
+        RegistroTrabajo reg = nuevoRegistro(trabajador, tarifa, null, null, null,
+                resultado, fechaTrabajo, observacion);
         registroRepo.save(reg);
+    }
+
+    /**
+     * Registra trabajo usando la tarifa aplicable al trabajador y modelo.
+     * Las cantidades son acumuladas de un lote o etapa, no importes.
+     */
+    @Transactional
+    public RegistroTrabajo registrarTrabajoPorModelo(Integer idTrabajador, Integer idModelo,
+                                                     Integer idEtapa, int paresTrabajados,
+                                                     int paresTerminados, int paresAprobados,
+                                                     int paresRechazados, int paresReparables,
+                                                     LocalDate fechaTrabajo, String observacion) {
+        validarCantidadesCalidad(paresTrabajados, paresTerminados, paresAprobados,
+                paresRechazados, paresReparables, Integer.MAX_VALUE);
+        Trabajador trabajador = trabajadorRepo.findById(idTrabajador)
+                .orElseThrow(() -> new IllegalArgumentException("Trabajador no encontrado."));
+        Modelo modelo = idModelo != null ? modeloRepo.findById(idModelo)
+                .orElseThrow(() -> new IllegalArgumentException("Modelo no encontrado.")) : null;
+        EtapaProduccion etapa = idEtapa != null ? etapaRepo.findById(idEtapa)
+                .orElseThrow(() -> new IllegalArgumentException("Etapa no encontrada.")) : null;
+        TarifaTrabajador tarifa = buscarTarifaAplicable(idTrabajador, idModelo, idEtapa, fechaTrabajo);
+        if (tarifa.getModelo() == null && modelo != null) {
+            // La tarifa general se conserva; el modelo se guarda como snapshot.
+        }
+        CalculoPagoTrabajo.Resultado resultado = CalculoPagoTrabajo.calcular(
+                paresTrabajados, paresTerminados, paresAprobados, paresRechazados, paresReparables,
+                tarifa.getMonto(), tarifa.getBaseCalculo(), tarifa.getTipoCantidadPago(),
+                tarifa.getReglaFraccion());
+        RegistroTrabajo reg = nuevoRegistro(trabajador, tarifa, modelo, etapa, null,
+                resultado, fechaTrabajo, observacion);
+        return registroRepo.save(reg);
+    }
+
+    /**
+     * Registra un avance acumulado de un lote. La clave de origen evita pagar
+     * dos veces el mismo avance. Si el lote ya tenía un registro, se recalcula
+     * el total permitido y se agrega únicamente el delta.
+     */
+    @Transactional
+    public ResultadoAvance registrarAvanceLote(Integer idTrabajador, Integer idTarifa,
+                                               Integer idLote, Integer idModelo, Integer idEtapa,
+                                               int paresTrabajadosAcum, int paresTerminadosAcum,
+                                               int paresAprobadosAcum, int paresRechazadosAcum,
+                                               int paresReparablesAcum, LocalDate fechaTrabajo,
+                                               String observacion) {
+        if (idLote == null) {
+            throw new IllegalArgumentException("Selecciona un lote para registrar el avance.");
+        }
+        LoteProduccion lote = loteRepo.findById(idLote)
+                .orElseThrow(() -> new IllegalArgumentException("Lote no encontrado."));
+        int maximo = lote.getCantidadProgramada() != null ? lote.getCantidadProgramada() : 0;
+        validarCantidadesCalidad(paresTrabajadosAcum, paresTerminadosAcum, paresAprobadosAcum,
+                paresRechazadosAcum, paresReparablesAcum, maximo);
+        if (paresTrabajadosAcum <= 0 && paresTerminadosAcum <= 0 && paresAprobadosAcum <= 0) {
+            throw new IllegalArgumentException("El avance debe registrar al menos un par trabajado o terminado.");
+        }
+
+        Trabajador trabajador = trabajadorRepo.findById(idTrabajador)
+                .orElseThrow(() -> new IllegalArgumentException("Trabajador no encontrado."));
+        Modelo modelo = idModelo != null ? modeloRepo.findById(idModelo)
+                .orElseThrow(() -> new IllegalArgumentException("Modelo no encontrado."))
+                : (lote.getDetalleOp() != null && lote.getDetalleOp().getVariante() != null
+                    ? lote.getDetalleOp().getVariante().getModelo() : null);
+        EtapaProduccion etapa = idEtapa != null ? etapaRepo.findById(idEtapa)
+                .orElseThrow(() -> new IllegalArgumentException("Etapa no encontrada."))
+                : (lote.getEtapaActual() != null ? lote.getEtapaActual().getEtapa() : null);
+
+        TarifaTrabajador tarifa = idTarifa != null
+                ? tarifaRepo.findById(idTarifa).orElseThrow(() -> new IllegalArgumentException("Tarifa no encontrada."))
+                : buscarTarifaAplicable(idTrabajador, modelo != null ? modelo.getIdModelo() : null,
+                    etapa != null ? etapa.getIdEtapa() : null, fechaTrabajo);
+        if (tarifa.getTrabajador() != null
+                && !tarifa.getTrabajador().getIdTrabajador().equals(idTrabajador)) {
+            throw new IllegalArgumentException("La tarifa seleccionada no pertenece a ese trabajador.");
+        }
+        if (!Boolean.TRUE.equals(tarifa.getEstado())) {
+            throw new IllegalArgumentException("No se puede registrar trabajo con una tarifa histórica o cerrada.");
+        }
+        if (modelo != null && tarifa.getModelo() != null
+                && !tarifa.getModelo().getIdModelo().equals(modelo.getIdModelo())) {
+            throw new IllegalArgumentException("La tarifa seleccionada no corresponde al modelo del lote.");
+        }
+
+        String clave = String.format("LOTE:%d:TRAB:%d:TARIFA:%d:MODELO:%s:ETAPA:%s",
+                idLote, idTrabajador, tarifa.getIdTarifa(),
+                modelo != null ? modelo.getIdModelo() : "GENERAL",
+                etapa != null ? etapa.getIdEtapa() : "GENERAL");
+        Optional<RegistroTrabajo> existenteOpt = registroRepo.findByClaveOrigen(clave);
+        if (existenteOpt.isPresent() && existenteOpt.get().getLiquidacion() != null) {
+            throw new IllegalArgumentException("El avance de este lote ya fue liquidado; no se puede modificar.");
+        }
+
+        int trabajadosPrevios = 0;
+        int terminadosPrevios = 0;
+        int aprobadosPrevios = 0;
+        int rechazadosPrevios = 0;
+        int reparablesPrevios = 0;
+        BigDecimal montoPrevio = BigDecimal.ZERO;
+        BigDecimal cantidadPagadaPrevia = BigDecimal.ZERO;
+        RegistroTrabajo registro = existenteOpt.orElse(null);
+        if (registro != null) {
+            trabajadosPrevios = n(registro.getParesTrabajados());
+            terminadosPrevios = n(registro.getParesTerminados());
+            aprobadosPrevios = n(registro.getParesAprobados());
+            rechazadosPrevios = n(registro.getParesRechazados());
+            reparablesPrevios = n(registro.getParesReparables());
+            montoPrevio = registro.getMontoGenerado() != null ? registro.getMontoGenerado() : BigDecimal.ZERO;
+            CalculoPagoTrabajo.Resultado previo = CalculoPagoTrabajo.calcular(
+                    trabajadosPrevios, terminadosPrevios, aprobadosPrevios, rechazadosPrevios,
+                    reparablesPrevios, registro.getTarifaMonto(), registro.getBaseCalculo(),
+                    registro.getTipoCantidadPago(), registro.getReglaFraccion());
+            cantidadPagadaPrevia = previo.cantidadPagada();
+        }
+
+        if (paresTrabajadosAcum < trabajadosPrevios || paresTerminadosAcum < terminadosPrevios
+                || paresAprobadosAcum < aprobadosPrevios || paresRechazadosAcum < rechazadosPrevios
+                || paresReparablesAcum < reparablesPrevios) {
+            throw new IllegalArgumentException(
+                    "Los avances acumulados no pueden disminuir. Registra una corrección con un nuevo avance.");
+        }
+
+        CalculoPagoTrabajo.Resultado resultado = CalculoPagoTrabajo.calcular(
+                paresTrabajadosAcum, paresTerminadosAcum, paresAprobadosAcum,
+                paresRechazadosAcum, paresReparablesAcum,
+                tarifa.getMonto(), tarifa.getBaseCalculo(), tarifa.getTipoCantidadPago(),
+                tarifa.getReglaFraccion());
+        BigDecimal montoTotal = resultado.monto();
+        if (montoTotal.compareTo(montoPrevio) < 0) {
+            throw new IllegalArgumentException(
+                    "El nuevo cálculo reduce un importe ya generado. Ajusta la cantidad o la regla de pago.");
+        }
+        BigDecimal deltaMonto = montoTotal.subtract(montoPrevio);
+        BigDecimal deltaCantidad = resultado.cantidadPagada().subtract(cantidadPagadaPrevia);
+
+        boolean huboCambioCantidades = trabajadosPrevios != paresTrabajadosAcum
+                || terminadosPrevios != paresTerminadosAcum
+                || aprobadosPrevios != paresAprobadosAcum
+                || rechazadosPrevios != paresRechazadosAcum
+                || reparablesPrevios != paresReparablesAcum;
+        if (!huboCambioCantidades && registro != null) {
+            return new ResultadoAvance(registro, montoPrevio, BigDecimal.ZERO);
+        }
+
+        if (registro == null) {
+            registro = new RegistroTrabajo();
+            registro.setClaveOrigen(clave);
+        }
+        registro.setTrabajador(trabajador);
+        registro.setTarifa(tarifa);
+        registro.setModelo(modelo);
+        registro.setIdLote(idLote);
+        registro.setEtapa(etapa);
+        registro.setFecha(fechaRegistro(fechaTrabajo));
+        registro.setCantidad(resultado.cantidadPagada().compareTo(BigDecimal.ZERO) > 0
+                ? resultado.cantidadPagada() : resultado.cantidadExacta());
+        registro.setCantidadBase(resultado.cantidadExacta());
+        registro.setUnidadCalculo(tarifa.getModalidad() != null
+                ? tarifa.getModalidad().getNombre() : resultado.baseCalculo());
+        registro.setMontoGenerado(montoTotal);
+        registro.setParesTrabajados(paresTrabajadosAcum);
+        registro.setParesTerminados(paresTerminadosAcum);
+        registro.setParesAprobados(paresAprobadosAcum);
+        registro.setParesRechazados(paresRechazadosAcum);
+        registro.setParesReparables(paresReparablesAcum);
+        registro.setTarifaMonto(tarifa.getMonto());
+        registro.setTarifaModalidad(tarifa.getModalidad() != null ? tarifa.getModalidad().getNombre() : null);
+        registro.setBaseCalculo(resultado.baseCalculo());
+        registro.setTipoCantidadPago(resultado.tipoCantidadPago());
+        registro.setReglaFraccion(resultado.reglaFraccion());
+        registro.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : null);
+        aplicarSnapshotModelo(registro, modelo);
+
+        AvanceTrabajo avance = new AvanceTrabajo();
+        avance.setFecha(LocalDateTime.now());
+        avance.setParesTrabajados(paresTrabajadosAcum - trabajadosPrevios);
+        avance.setParesTerminados(paresTerminadosAcum - terminadosPrevios);
+        avance.setParesAprobados(paresAprobadosAcum - aprobadosPrevios);
+        avance.setParesRechazados(paresRechazadosAcum - rechazadosPrevios);
+        avance.setParesReparables(paresReparablesAcum - reparablesPrevios);
+        avance.setCantidadPago(deltaCantidad);
+        avance.setMontoDelta(deltaMonto);
+        avance.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : null);
+        registro.agregarAvance(avance);
+
+        registroRepo.save(registro);
+        return new ResultadoAvance(registro, montoTotal, deltaMonto);
+    }
+
+    @Transactional(readOnly = true)
+    public TarifaTrabajador buscarTarifaAplicable(Integer idTrabajador, Integer idModelo,
+                                                  Integer idEtapa, LocalDate fecha) {
+        LocalDate fechaAplicacion = fecha != null ? fecha : LocalDate.now();
+        List<TarifaTrabajador> candidatas = tarifaRepo.findByEstadoTrueOrderByIdTarifaDesc().stream()
+                .filter(t -> t.aplicaA(idTrabajador, idModelo, fechaAplicacion))
+                .filter(t -> idEtapa == null || t.getEtapa() == null
+                        || t.getEtapa().getIdEtapa().equals(idEtapa))
+                .sorted(Comparator
+                        .comparingInt(TarifaTrabajador::getPrioridadAplicacion).reversed()
+                        .thenComparing(t -> t.getEtapa() != null && idEtapa != null
+                                && t.getEtapa().getIdEtapa().equals(idEtapa), Comparator.reverseOrder())
+                        .thenComparing(t -> t.getFechaInicio() == null ? LocalDate.MIN : t.getFechaInicio(),
+                                Comparator.reverseOrder())
+                        .thenComparing(t -> t.getIdTarifa() == null ? 0 : t.getIdTarifa(),
+                                Comparator.reverseOrder()))
+                .toList();
+        return candidatas.stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No hay una tarifa activa para el trabajador"
+                        + (idModelo != null ? " y el modelo seleccionado" : "")
+                        + ". Configura la tarifa en Trabajadores."));
+    }
+
+    @Transactional(readOnly = true)
+    public List<LotePagoDisponible> listarLotesParaPago() {
+        return loteRepo.findAllByOrderByIdLoteDesc().stream()
+                .map(lote -> {
+                    String sku = "";
+                    String modelo = "";
+                    if (lote.getDetalleOp() != null && lote.getDetalleOp().getVariante() != null) {
+                        var variante = lote.getDetalleOp().getVariante();
+                        sku = variante.getCodigoSku();
+                        if (variante.getModelo() != null) modelo = variante.getModelo().getNombre();
+                    }
+                    return new LotePagoDisponible(
+                            lote.getIdLote(), lote.getCodigo(), sku, modelo,
+                            lote.getCantidadProgramada(), lote.getCantidadTerminada(), lote.getEstado());
+                })
+                .toList();
     }
 
     @Transactional
@@ -154,8 +437,19 @@ public class PagoTrabajadorService {
 
     @Transactional
     public void generarLiquidacion(Integer idTrabajador, LocalDate fechaInicio, LocalDate fechaFin) {
+        generarLiquidacion(idTrabajador, fechaInicio, fechaFin, "SEGUN_LIQUIDACION");
+    }
+
+    @Transactional
+    public void generarLiquidacion(Integer idTrabajador, LocalDate fechaInicio, LocalDate fechaFin,
+                                   String frecuencia) {
         if (fechaInicio == null || fechaFin == null || fechaFin.isBefore(fechaInicio)) {
             throw new IllegalArgumentException("El rango de fechas de la liquidación no es válido.");
+        }
+        String frecuenciaNormalizada = frecuencia == null || frecuencia.isBlank()
+                ? "SEGUN_LIQUIDACION" : frecuencia.trim().toUpperCase();
+        if (!FRECUENCIAS_VALIDAS.contains(frecuenciaNormalizada)) {
+            throw new IllegalArgumentException("Frecuencia de liquidación no válida.");
         }
 
         Trabajador trabajador = trabajadorRepo.findById(idTrabajador)
@@ -206,6 +500,7 @@ public class PagoTrabajadorService {
         liq.setMontoAdelantos(totalAdelantos);
         liq.setMontoDescuentos(totalDescuentos);
         liq.setMontoNeto(montoNeto);
+        liq.setFrecuencia(frecuenciaNormalizada);
         liq.setEstado(montoNeto.compareTo(BigDecimal.ZERO) == 0 ? "PAGADO" : "PENDIENTE");
 
         liq = liquidacionRepo.save(liq);
@@ -259,5 +554,96 @@ public class PagoTrabajadorService {
         BigDecimal nuevoSaldo = saldoActual.subtract(monto);
         liq.setEstado(nuevoSaldo.compareTo(BigDecimal.ZERO) <= 0 ? "PAGADO" : "PARCIAL");
         liquidacionRepo.save(liq);
+    }
+
+    private RegistroTrabajo nuevoRegistro(Trabajador trabajador, TarifaTrabajador tarifa,
+                                          Modelo modelo, EtapaProduccion etapa, Integer idLote,
+                                          CalculoPagoTrabajo.Resultado resultado,
+                                          LocalDate fechaTrabajo, String observacion) {
+        RegistroTrabajo reg = new RegistroTrabajo();
+        reg.setTrabajador(trabajador);
+        reg.setTarifa(tarifa);
+        reg.setModelo(modelo);
+        reg.setIdLote(idLote);
+        reg.setEtapa(etapa != null ? etapa : tarifa.getEtapa());
+        reg.setFecha(fechaRegistro(fechaTrabajo));
+        reg.setCantidad(resultado.cantidadPagada().compareTo(BigDecimal.ZERO) > 0
+                ? resultado.cantidadPagada() : resultado.cantidadExacta());
+        reg.setCantidadBase(resultado.cantidadExacta());
+        reg.setUnidadCalculo(tarifa.getModalidad() != null
+                ? tarifa.getModalidad().getNombre() : resultado.baseCalculo());
+        reg.setMontoGenerado(resultado.monto());
+        reg.setParesTrabajados(resultado.paresTrabajados());
+        reg.setParesTerminados(resultado.paresTerminados());
+        reg.setParesAprobados(resultado.paresAprobados());
+        reg.setParesRechazados(resultado.paresRechazados());
+        reg.setParesReparables(resultado.paresReparables());
+        reg.setTarifaMonto(tarifa.getMonto());
+        reg.setTarifaModalidad(tarifa.getModalidad() != null ? tarifa.getModalidad().getNombre() : null);
+        reg.setBaseCalculo(resultado.baseCalculo());
+        reg.setTipoCantidadPago(resultado.tipoCantidadPago());
+        reg.setReglaFraccion(resultado.reglaFraccion());
+        reg.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : null);
+        aplicarSnapshotModelo(reg, modelo != null ? modelo : tarifa.getModelo());
+        return reg;
+    }
+
+    private void aplicarSnapshotModelo(RegistroTrabajo reg, Modelo modelo) {
+        if (modelo != null) {
+            reg.setModelo(modelo);
+            reg.setModeloCodigo(modelo.getCodigo());
+            reg.setModeloNombre(modelo.getNombre());
+        }
+    }
+
+    private LocalDateTime fechaRegistro(LocalDate fechaTrabajo) {
+        return fechaTrabajo != null ? LocalDateTime.of(fechaTrabajo, LocalTime.NOON) : LocalDateTime.now();
+    }
+
+    private void validarCantidadesCalidad(int trabajados, int terminados, int aprobados,
+                                          int rechazados, int reparables, int maximo) {
+        if (trabajados < 0 || terminados < 0 || aprobados < 0 || rechazados < 0 || reparables < 0) {
+            throw new IllegalArgumentException("Las cantidades de pares no pueden ser negativas.");
+        }
+        if (maximo != Integer.MAX_VALUE
+                && (trabajados > maximo || terminados > maximo || aprobados > maximo)) {
+            throw new IllegalArgumentException("Las cantidades no pueden superar los pares del lote (" + maximo + ").");
+        }
+        if (terminados > trabajados) {
+            throw new IllegalArgumentException("Los pares terminados no pueden superar los pares trabajados.");
+        }
+        if (aprobados > terminados) {
+            throw new IllegalArgumentException("Los pares aprobados no pueden superar los pares terminados.");
+        }
+        if (aprobados + rechazados + reparables > terminados) {
+            throw new IllegalArgumentException(
+                    "Aprobados + rechazados + reparables no puede superar los pares terminados.");
+        }
+    }
+
+    private void inicializarRegistro(RegistroTrabajo reg) {
+        if (reg == null) return;
+        if (reg.getTrabajador() != null) reg.getTrabajador().getNombreCompleto();
+        if (reg.getTarifa() != null) {
+            reg.getTarifa().getMonto();
+            if (reg.getTarifa().getModalidad() != null) reg.getTarifa().getModalidad().getNombre();
+            if (reg.getTarifa().getEtapa() != null) reg.getTarifa().getEtapa().getNombre();
+        }
+        if (reg.getEtapa() != null) reg.getEtapa().getNombre();
+        if (reg.getLiquidacion() != null) reg.getLiquidacion().getEstado();
+        reg.getAvances().forEach(a -> a.getMontoDelta());
+    }
+
+    private int n(Integer valor) {
+        return valor == null ? 0 : Math.max(valor, 0);
+    }
+
+    public record LotePagoDisponible(Integer idLote, String codigo, String sku, String modelo,
+                                     Integer cantidadProgramada, Integer cantidadTerminada,
+                                     String estado) {
+    }
+
+    public record ResultadoAvance(RegistroTrabajo registro, BigDecimal montoTotal,
+                                  BigDecimal montoDelta) {
     }
 }

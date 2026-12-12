@@ -40,6 +40,10 @@ public class LiquidacionTrabajador {
     @Column(nullable = false, length = 20)
     private String estado = "PENDIENTE";
 
+    /** SEMANAL, QUINCENAL, MENSUAL o SEGUN_LIQUIDACION. */
+    @Column(nullable = false, length = 20)
+    private String frecuencia = "SEGUN_LIQUIDACION";
+
     @Column(name = "fecha_generacion", nullable = false)
     private LocalDateTime fechaGeneracion = LocalDateTime.now();
 
@@ -75,6 +79,8 @@ public class LiquidacionTrabajador {
     public void setMontoNeto(BigDecimal montoNeto) { this.montoNeto = montoNeto; }
     public String getEstado() { return estado; }
     public void setEstado(String estado) { this.estado = estado; }
+    public String getFrecuencia() { return frecuencia; }
+    public void setFrecuencia(String frecuencia) { this.frecuencia = frecuencia; }
     public LocalDateTime getFechaGeneracion() { return fechaGeneracion; }
     public List<PagoTrabajador> getPagos() { return pagos; }
 }

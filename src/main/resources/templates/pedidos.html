@@ -196,6 +196,14 @@
                                             <span class="badge bg-secondary bg-opacity-25 text-light"
                                                   th:text="${p.totalPares + ' pares'}"></span>
 
+                                            <span th:if="${atenciones[p.idPedido] != null}"
+                                                  class="badge"
+                                                  th:classappend="${atenciones[p.idPedido].badgeClass}"
+                                                  th:text="${atenciones[p.idPedido].estadoAtencionTexto}"></span>
+                                            <span th:if="${atenciones[p.idPedido] != null and atenciones[p.idPedido].totalPorProducir > 0}"
+                                                  class="badge bg-dark bg-opacity-50 text-warning"
+                                                  th:text="${atenciones[p.idPedido].totalPorProducir + ' por producir'}"></span>
+
                                             <span class="text-secondary">
                                                 <i class="bi bi-calendar3 me-1"></i>
                                                 <span th:text="${#temporals.format(p.fechaPedido, 'dd/MM/yyyy HH:mm')}"></span>
@@ -227,6 +235,20 @@
                                     </div>
 
                                     <div class="d-flex align-items-center gap-2">
+                                        <form th:if="${atenciones[p.idPedido] != null and atenciones[p.idPedido].puedeEntregar}"
+                                              th:action="@{/pedidos/{id}/entregar(id=${p.idPedido})}" method="post" class="mb-0">
+                                            <button type="submit" class="btn btn-success btn-sm px-3"
+                                                    title="Descontar stock físico y consumir reservas">
+                                                <i class="bi bi-box-arrow-up-right me-1"></i> Entregar
+                                            </button>
+                                        </form>
+
+                                        <a th:if="${atenciones[p.idPedido] != null and atenciones[p.idPedido].puedeGenerarOrden}"
+                                           th:href="@{/produccion(tab='pedidos')}"
+                                           class="btn btn-warning btn-sm px-3" title="Ver faltantes y generar orden">
+                                            <i class="bi bi-gear-wide-connected me-1"></i> Producir
+                                        </a>
+
                                         <a th:if="${p.estado != 'ENTREGADO' and p.estado != 'CANCELADO'}"
                                            th:href="@{/ventas(pedidoId=${p.idPedido})}"
                                            class="btn btn-success btn-sm px-3" title="Convertir a Venta">
@@ -269,6 +291,21 @@
                                                   th:text="${'S/ ' + #numbers.formatDecimal(det.precioOriginalEfectivo, 1, 2) + ' / ' + det.basePrecioLegible}"></span>
                                             <span th:if="${det.basePrecio == 'DOCENA'}" class="text-secondary"
                                                   th:text="${'(equiv. S/ ' + #numbers.formatDecimal(det.precioUnitario, 1, 2) + ' / par)'}"></span>
+                                        </div>
+                                        <div th:if="${atenciones[p.idPedido] != null}"
+                                             class="small mt-2 p-2 rounded"
+                                             style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);">
+                                            <i class="bi bi-boxes me-1 text-info"></i>
+                                            <span class="text-secondary">Reservado:</span>
+                                            <strong class="text-success"
+                                                    th:text="${atenciones[p.idPedido].totalReservado + ' / ' + atenciones[p.idPedido].totalPares}"></strong>
+                                            <span class="mx-2 text-secondary">•</span>
+                                            <span class="text-secondary">En producción:</span>
+                                            <strong class="text-info" th:text="${atenciones[p.idPedido].totalEnProduccion}"></strong>
+                                            <span class="mx-2 text-secondary">•</span>
+                                            <span class="text-secondary">Faltan:</span>
+                                            <strong class="text-warning" th:text="${atenciones[p.idPedido].totalPorProducir}"></strong>
+                                            <div class="text-secondary mt-1" th:text="${atenciones[p.idPedido].motivo}"></div>
                                         </div>
                                         <div th:if="${p.observacion != null and !#strings.isEmpty(p.observacion)}" class="small text-warning mt-2">
                                             <i class="bi bi-chat-left-text me-1"></i>

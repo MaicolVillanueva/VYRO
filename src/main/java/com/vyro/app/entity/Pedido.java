@@ -35,6 +35,13 @@ public class Pedido {
     @Column(nullable = false, length = 30)
     private String estado = "PENDIENTE";
 
+    /** Estado calculado de atención: reservas, producción y ficha técnica. */
+    @Column(name = "estado_atencion", length = 30)
+    private String estadoAtencion;
+
+    @Column(name = "fecha_entrega_real")
+    private LocalDateTime fechaEntregaReal;
+
     @Column(nullable = false, precision = 18, scale = 2)
     private BigDecimal subtotal = BigDecimal.ZERO;
 
@@ -73,6 +80,10 @@ public class Pedido {
     public void setFechaEntregaEstimada(LocalDate fechaEntregaEstimada) { this.fechaEntregaEstimada = fechaEntregaEstimada; }
     public String getEstado() { return estado; }
     public void setEstado(String estado) { this.estado = estado; }
+    public String getEstadoAtencion() { return estadoAtencion; }
+    public void setEstadoAtencion(String estadoAtencion) { this.estadoAtencion = estadoAtencion; }
+    public LocalDateTime getFechaEntregaReal() { return fechaEntregaReal; }
+    public void setFechaEntregaReal(LocalDateTime fechaEntregaReal) { this.fechaEntregaReal = fechaEntregaReal; }
     public BigDecimal getSubtotal() { return subtotal; }
     public void setSubtotal(BigDecimal subtotal) { this.subtotal = subtotal; }
     public BigDecimal getTotal() { return total; }

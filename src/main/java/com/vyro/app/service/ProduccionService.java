@@ -30,6 +30,7 @@ public class ProduccionService {
     private final FichaTecnicaService fichaService;
     private final MaterialService materialService;
     private final CatalogoService catalogoService;
+    private final ReservaService reservaService;
 
     public ProduccionService(OrdenProduccionRepository ordenRepo,
                              DetalleOrdenProduccionRepository detalleOpRepo,
@@ -46,7 +47,8 @@ public class ProduccionService {
                              UsuarioRepository usuarioRepo,
                              FichaTecnicaService fichaService,
                              MaterialService materialService,
-                             CatalogoService catalogoService) {
+                             CatalogoService catalogoService,
+                             ReservaService reservaService) {
         this.ordenRepo = ordenRepo;
         this.detalleOpRepo = detalleOpRepo;
         this.requerimientoRepo = requerimientoRepo;
@@ -63,6 +65,7 @@ public class ProduccionService {
         this.fichaService = fichaService;
         this.materialService = materialService;
         this.catalogoService = catalogoService;
+        this.reservaService = reservaService;
     }
 
     @Transactional(readOnly = true)
@@ -192,9 +195,43 @@ public class ProduccionService {
         if (pedido.getDetalles() == null || pedido.getDetalles().isEmpty()) {
             throw new IllegalArgumentException("El pedido no tiene productos cargados.");
         }
+        if ("ENTREGADO".equals(pedido.getEstado()) || "CANCELADO".equals(pedido.getEstado())) {
+            throw new IllegalArgumentException("No se puede producir un pedido ya entregado o cancelado.");
+        }
+
+        List<OrdenProduccion> activas = ordenRepo
+                .findByPedidoIdPedidoAndEstadoNotInOrderByFechaCreacionDesc(
+                        idPedido, List.of("COMPLETADA", "CANCELADA"));
+        if (!activas.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Este pedido ya tiene una orden de producción activa: "
+                    + activas.get(0).getCodigo() + ". Termínala antes de generar otra.");
+        }
+
+        // Reservar primero evita producir pares que ya están en stock.
+        reservaService.reservarPedido(pedido);
+        Map<Integer, Integer> reservadoPorDetalle = reservaService.reservadoActivoPorDetalle(idPedido);
+
+        // Agrupar faltantes por variante para no crear líneas duplicadas cuando
+        // el pedido repite la misma talla/color en varias líneas.
+        Map<Integer, Integer> faltantesPorVariante = new LinkedHashMap<>();
+        Map<Integer, DetallePedido> referenciaPorVariante = new LinkedHashMap<>();
+        for (DetallePedido dp : pedido.getDetalles()) {
+            int reservado = reservadoPorDetalle.getOrDefault(dp.getIdDetallePedido(), 0);
+            int faltante = Math.max(dp.getCantidad() - reservado, 0);
+            if (faltante > 0) {
+                faltantesPorVariante.merge(dp.getVariante().getIdVariante(), faltante, Integer::sum);
+                referenciaPorVariante.putIfAbsent(dp.getVariante().getIdVariante(), dp);
+            }
+        }
+
+        if (faltantesPorVariante.isEmpty()) {
+            reservaService.actualizarEstadoAtencion(pedido);
+            throw new IllegalArgumentException(
+                    "El pedido ya está cubierto por stock reservado; no hay pares faltantes para producir.");
+        }
 
         Usuario usuario = buscarUsuario(nombreUsuario);
-
         OrdenProduccion op = new OrdenProduccion();
         op.setPedido(pedido);
         op.setUsuario(usuario);
@@ -202,36 +239,41 @@ public class ProduccionService {
         op.setEstado("PENDIENTE");
         op.setObservacion(observacion != null && !observacion.isBlank()
                 ? observacion.trim()
-                : "Generada desde pedido " + pedido.getCodigo());
+                : "Generada solo por faltantes del pedido " + pedido.getCodigo());
 
-        for (DetallePedido dp : pedido.getDetalles()) {
-            FichaTecnica ficha = fichaService.buscarActivaPorModelo(dp.getVariante().getModelo().getIdModelo())
+        // La ficha técnica se exige únicamente para las variantes que realmente
+        // necesitan fabricación, no para registrar el pedido.
+        for (Map.Entry<Integer, Integer> faltante : faltantesPorVariante.entrySet()) {
+            DetallePedido referencia = referenciaPorVariante.get(faltante.getKey());
+            ProductoVariante variante = referencia.getVariante();
+            FichaTecnica ficha = fichaService.buscarActivaPorModelo(variante.getModelo().getIdModelo())
                     .orElseThrow(() -> new IllegalArgumentException(
-                            "El modelo " + dp.getVariante().getModelo().getNombre()
+                            "El modelo " + variante.getModelo().getNombre()
                             + " del pedido " + pedido.getCodigo()
                             + " no tiene ficha técnica activa. Créala primero en Fichas Técnicas."));
 
             DetalleOrdenProduccion det = new DetalleOrdenProduccion();
             det.setOrdenProduccion(op);
-            det.setVariante(dp.getVariante());
+            det.setVariante(variante);
             det.setFicha(ficha);
-            det.setCantidadSolicitada(dp.getCantidad());
+            det.setCantidadSolicitada(faltante.getValue());
             det.setCantidadProducida(0);
-            det.setCantidadPendiente(dp.getCantidad());
+            det.setCantidadPendiente(faltante.getValue());
             det.setEstado("PENDIENTE");
             op.getDetalles().add(det);
         }
 
         op = ordenRepo.save(op);
-
         for (DetalleOrdenProduccion d : op.getDetalles()) {
             recalcularRequerimientosDetalle(d);
         }
 
-        if ("PENDIENTE".equals(pedido.getEstado()) || "CONFIRMADO".equals(pedido.getEstado())) {
+        if ("PENDIENTE".equals(pedido.getEstado()) || "CONFIRMADO".equals(pedido.getEstado())
+                || "LISTO".equals(pedido.getEstado())) {
             pedido.setEstado("EN_PRODUCCION");
             pedidoRepo.save(pedido);
         }
+        reservaService.actualizarEstadoAtencion(pedido);
     }
 
     @Transactional
@@ -583,6 +625,10 @@ public class ProduccionService {
             );
         }
 
+        // Ingresó stock aprobado: reasignar reservas de pedidos pendientes y
+        // recalcular su cobertura antes de decidir si están listos.
+        reservaService.renovarReservasPendientes();
+
         // Actualizar avance de la orden de producción
         int nuevaProducida = detalle.getCantidadProducida() + ap;
         int nuevaPendiente = Math.max(detalle.getCantidadSolicitada() - nuevaProducida, 0);
@@ -600,12 +646,18 @@ public class ProduccionService {
             op.setEstado("COMPLETADA");
             op.setFechaFin(LocalDateTime.now());
             ordenRepo.save(op);
+        }
 
-            if (op.getPedido() != null && "EN_PRODUCCION".equals(op.getPedido().getEstado())) {
-                Pedido pedido = op.getPedido();
-                pedido.setEstado("LISTO");
+        if (op.getPedido() != null) {
+            Pedido pedido = op.getPedido();
+            if (todaOrdenCompleta) {
+                // Si la calidad dejó faltantes, el pedido sigue en producción
+                // y podrá generar una nueva orden solo por esos pares.
+                pedido.setEstado(reservaService.pedidoCubierto(pedido.getIdPedido())
+                        ? "LISTO" : "EN_PRODUCCION");
                 pedidoRepo.save(pedido);
             }
+            reservaService.actualizarEstadoAtencion(pedido);
         }
     }
 

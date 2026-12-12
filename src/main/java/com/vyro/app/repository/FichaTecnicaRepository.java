@@ -16,4 +16,7 @@ public interface FichaTecnicaRepository extends JpaRepository<FichaTecnica, Inte
 
     @Query("select count(d) from FichaTecnica f join f.detalles d where d.material.idMaterial = :idMaterial")
     long countDetallesByMaterial(@Param("idMaterial") Integer idMaterial);
+
+    @Query("select distinct f.modelo.idModelo from FichaTecnica f where f.estado = true")
+    List<Integer> findModelosConFichaActiva();
 }

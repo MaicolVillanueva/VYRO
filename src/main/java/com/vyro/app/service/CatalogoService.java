@@ -447,7 +447,7 @@ public class CatalogoService {
         int stockAnterior = inv.getStockActual();
         int stockNuevo;
 
-        if ("SALIDA_AJUSTE".equals(tipoMovimiento)) {
+        if ("SALIDA_AJUSTE".equals(tipoMovimiento) || "SALIDA_ENTREGA_PEDIDO".equals(tipoMovimiento)) {
             if (stockAnterior < cantidad) {
                 throw new IllegalArgumentException("Stock insuficiente. Disponible actual: " + stockAnterior + " pares.");
             }

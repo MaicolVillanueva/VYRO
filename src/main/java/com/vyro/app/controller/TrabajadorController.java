@@ -33,6 +33,7 @@ public class TrabajadorController {
         model.addAttribute("areas", trabajadorService.listarAreasActivas());
         model.addAttribute("modalidades", trabajadorService.listarModalidadesActivas());
         model.addAttribute("etapas", trabajadorService.listarEtapasActivas());
+        model.addAttribute("modelos", trabajadorService.listarModelosActivos());
         model.addAttribute("tarifas", trabajadorService.listarTarifas());
         return "trabajadores";
     }
@@ -73,14 +74,20 @@ public class TrabajadorController {
     }
 
     @PostMapping("/tarifas")
-    public String asignarTarifa(@RequestParam Integer idTrabajador,
+    public String asignarTarifa(@RequestParam(required = false) Integer idTrabajador,
+                                @RequestParam(required = false) Integer idModelo,
                                 @RequestParam Integer idModalidad,
                                 @RequestParam(required = false) Integer idEtapa,
                                 @RequestParam BigDecimal monto,
+                                @RequestParam(required = false, defaultValue = "PAR") String baseCalculo,
+                                @RequestParam(required = false, defaultValue = "TRABAJADOS") String tipoCantidadPago,
+                                @RequestParam(required = false, defaultValue = "FRACCION_EXACTA") String reglaFraccion,
+                                @RequestParam(required = false, defaultValue = "SEGUN_LIQUIDACION") String frecuenciaPago,
                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
                                 RedirectAttributes ra) {
         try {
-            trabajadorService.asignarTarifa(idTrabajador, idModalidad, idEtapa, monto, fechaInicio);
+            trabajadorService.asignarTarifa(idTrabajador, idModelo, idModalidad, idEtapa, monto, fechaInicio,
+                    baseCalculo, tipoCantidadPago, reglaFraccion, frecuenciaPago);
             ra.addFlashAttribute("exito", "Tarifa de pago asignada correctamente.");
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("error", e.getMessage());

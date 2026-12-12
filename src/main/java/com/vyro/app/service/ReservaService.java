@@ -1,0 +1,472 @@
+package com.vyro.app.service;
+
+import com.vyro.app.entity.*;
+import com.vyro.app.repository.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * Centraliza las reservas de producto terminado y la cola de pedidos por
+ * atender. Una reserva separa disponibilidad pero no descuenta stock físico;
+ * el descuento se realiza recién al entregar o vender.
+ */
+@Service
+public class ReservaService {
+
+    public static final String ATENCION_LISTO = "LISTO_PARA_ENTREGA";
+    public static final String ATENCION_PARCIAL = "RESERVA_PARCIAL";
+    public static final String ATENCION_PRODUCCION = "EN_PRODUCCION";
+    public static final String ATENCION_FALTA_FICHA = "FALTA_FICHA_TECNICA";
+    public static final String ATENCION_PENDIENTE = "PENDIENTE_PRODUCCION";
+    public static final String ATENCION_ENTREGADO = "ENTREGADO";
+    public static final String ATENCION_CANCELADO = "CANCELADO";
+
+    private final ReservaStockProductoRepository reservaRepo;
+    private final InventarioProductoRepository inventarioRepo;
+    private final OrdenProduccionRepository ordenRepo;
+    private final FichaTecnicaRepository fichaRepo;
+    private final PedidoRepository pedidoRepo;
+
+    public ReservaService(ReservaStockProductoRepository reservaRepo,
+                          InventarioProductoRepository inventarioRepo,
+                          OrdenProduccionRepository ordenRepo,
+                          FichaTecnicaRepository fichaRepo,
+                          PedidoRepository pedidoRepo) {
+        this.reservaRepo = reservaRepo;
+        this.inventarioRepo = inventarioRepo;
+        this.ordenRepo = ordenRepo;
+        this.fichaRepo = fichaRepo;
+        this.pedidoRepo = pedidoRepo;
+    }
+
+    /**
+     * Ajusta las reservas activas de un pedido con el stock físico actual.
+     * Si ya existía una reserva para la línea, se actualiza la misma fila para
+     * no duplicar disponibilidad. Nunca reserva por encima del stock libre.
+     */
+    @Transactional
+    public int reservarPedido(Pedido pedido) {
+        if (pedido == null || pedido.getDetalles() == null
+                || "ENTREGADO".equals(pedido.getEstado())
+                || "CANCELADO".equals(pedido.getEstado())) {
+            return 0;
+        }
+
+        int totalReservado = 0;
+        for (DetallePedido detalle : pedido.getDetalles()) {
+            Integer idVariante = detalle.getVariante().getIdVariante();
+            Optional<InventarioProducto> inventario = inventarioRepo.findByVarianteIdVarianteForUpdate(idVariante);
+            int stock = inventario.map(InventarioProducto::getStockActual).orElse(0);
+
+            Optional<ReservaStockProducto> existente = reservaRepo
+                    .findFirstByDetallePedidoIdDetallePedidoAndEstadoOrderByIdReservaDesc(
+                            detalle.getIdDetallePedido(), ReservaStockProducto.ESTADO_ACTIVA);
+
+            int reservadoActual = existente.map(ReservaStockProducto::getCantidad).orElse(0);
+            int totalActivoVariante = Optional.ofNullable(
+                    reservaRepo.sumCantidadActivaPorVariante(idVariante)).orElse(0);
+            int reservadoOtros = Math.max(totalActivoVariante - reservadoActual, 0);
+            int libre = Math.max(stock - reservadoOtros, 0);
+            int nuevaCantidad = Math.min(detalle.getCantidad(), libre);
+
+            if (nuevaCantidad > 0) {
+                ReservaStockProducto reserva = existente.orElseGet(ReservaStockProducto::new);
+                if (reserva.getIdReserva() == null) {
+                    reserva.setDetallePedido(detalle);
+                    reserva.setVariante(detalle.getVariante());
+                    reserva.setEstado(ReservaStockProducto.ESTADO_ACTIVA);
+                    reserva.setFechaCreacion(LocalDateTime.now());
+                }
+                reserva.setCantidad(nuevaCantidad);
+                reserva.setFechaActualizacion(LocalDateTime.now());
+                reservaRepo.save(reserva);
+                totalReservado += nuevaCantidad;
+            } else if (existente.isPresent()) {
+                liberarReserva(existente.get(), "Sin stock libre para mantener la reserva");
+            }
+        }
+
+        actualizarEstadoAtencion(pedido);
+        return totalReservado;
+    }
+
+    /**
+     * Renueva reservas de todos los pedidos aún no entregados. Se usa cuando
+     * ingresa stock por calidad o por un ajuste manual.
+     */
+    @Transactional
+    public int renovarReservasPendientes() {
+        List<Pedido> pedidos = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
+                List.of("ENTREGADO", "CANCELADO"));
+        int total = 0;
+        for (Pedido pedido : pedidos) {
+            total += reservarPedido(pedido);
+        }
+        return total;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean pedidoCubierto(Integer idPedido) {
+        Pedido pedido = pedidoRepo.findById(idPedido).orElse(null);
+        if (pedido == null || pedido.getDetalles().isEmpty()) {
+            return false;
+        }
+        List<ReservaStockProducto> activas = reservaRepo
+                .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
+                        idPedido, ReservaStockProducto.ESTADO_ACTIVA);
+        Map<Integer, Integer> reservadoPorDetalle = new HashMap<>();
+        for (ReservaStockProducto reserva : activas) {
+            reservadoPorDetalle.merge(reserva.getDetallePedido().getIdDetallePedido(),
+                    reserva.getCantidad(), Integer::sum);
+        }
+        return pedido.getDetalles().stream()
+                .allMatch(det -> reservadoPorDetalle.getOrDefault(det.getIdDetallePedido(), 0) >= det.getCantidad());
+    }
+
+    @Transactional
+    public void liberarPedido(Integer idPedido, String motivo) {
+        Pedido pedido = pedidoRepo.findById(idPedido).orElse(null);
+        if (pedido == null) return;
+        List<ReservaStockProducto> activas = reservaRepo
+                .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
+                        idPedido, ReservaStockProducto.ESTADO_ACTIVA);
+        for (ReservaStockProducto reserva : activas) {
+            liberarReserva(reserva, motivo);
+        }
+        pedido.setEstadoAtencion(ATENCION_CANCELADO);
+        pedidoRepo.save(pedido);
+    }
+
+    @Transactional
+    public void consumirPedido(Integer idPedido, String motivo) {
+        Pedido pedido = pedidoRepo.findById(idPedido).orElse(null);
+        if (pedido == null) return;
+        List<ReservaStockProducto> activas = reservaRepo
+                .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
+                        idPedido, ReservaStockProducto.ESTADO_ACTIVA);
+        LocalDateTime ahora = LocalDateTime.now();
+        for (ReservaStockProducto reserva : activas) {
+            reserva.setEstado(ReservaStockProducto.ESTADO_CONSUMIDA);
+            reserva.setFechaActualizacion(ahora);
+            reserva.setFechaLiberacion(ahora);
+            reserva.setMotivoLiberacion(motivo != null ? motivo : "Consumida al entregar el pedido");
+            reservaRepo.save(reserva);
+        }
+        pedido.setEstadoAtencion(ATENCION_ENTREGADO);
+        pedidoRepo.save(pedido);
+    }
+
+    @Transactional(readOnly = true)
+    public int reservadoActivoDetalle(Integer idDetallePedido) {
+        return reservaRepo.findFirstByDetallePedidoIdDetallePedidoAndEstadoOrderByIdReservaDesc(
+                        idDetallePedido, ReservaStockProducto.ESTADO_ACTIVA)
+                .map(ReservaStockProducto::getCantidad)
+                .orElse(0);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Integer, Integer> reservadoActivoPorDetalle(Integer idPedido) {
+        List<ReservaStockProducto> activas = reservaRepo
+                .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
+                        idPedido, ReservaStockProducto.ESTADO_ACTIVA);
+        Map<Integer, Integer> resultado = new HashMap<>();
+        for (ReservaStockProducto reserva : activas) {
+            resultado.merge(reserva.getDetallePedido().getIdDetallePedido(),
+                    reserva.getCantidad(), Integer::sum);
+        }
+        return resultado;
+    }
+
+    /**
+     * Construye la cola completa de pedidos por atender. Hace consultas
+     * agregadas de stock, reservas y órdenes para evitar N+1 al renderizar
+     * /produccion.
+     */
+    @Transactional
+    public List<PedidoAtencion> listarPedidosPorAtender() {
+        Map<Integer, Integer> stock = new HashMap<>();
+        for (InventarioProducto inv : inventarioRepo.findAll()) {
+            stock.put(inv.getVariante().getIdVariante(), inv.getStockActual());
+        }
+
+        Map<Integer, Integer> reservadoTotal = new HashMap<>();
+        for (Object[] fila : reservaRepo.sumCantidadActivaAgrupadaPorVariante()) {
+            reservadoTotal.put(((Number) fila[0]).intValue(), ((Number) fila[1]).intValue());
+        }
+
+        Map<Integer, Integer> enProduccion = new HashMap<>();
+        Map<Integer, List<String>> ordenesActivas = new HashMap<>();
+        List<OrdenProduccion> ordenes = ordenRepo.findByEstadoNotInOrderByFechaCreacionDesc(
+                List.of("COMPLETADA", "CANCELADA"));
+        for (OrdenProduccion orden : ordenes) {
+            if (orden.getPedido() != null) {
+                ordenesActivas.computeIfAbsent(orden.getPedido().getIdPedido(), k -> new ArrayList<>())
+                        .add(orden.getCodigo());
+                for (DetalleOrdenProduccion det : orden.getDetalles()) {
+                    enProduccion.merge(det.getVariante().getIdVariante(),
+                            Math.max(det.getCantidadPendiente(), 0), Integer::sum);
+                }
+            }
+        }
+
+        Set<Integer> modelosConFicha = new HashSet<>(fichaRepo.findModelosConFichaActiva());
+
+        List<Pedido> pedidos = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
+                List.of("ENTREGADO", "CANCELADO"));
+
+        List<PedidoAtencion> resultado = new ArrayList<>();
+        for (Pedido pedido : pedidos) {
+            List<PedidoAtencion> uno = construirAtencion(pedido, stock, reservadoTotal,
+                    enProduccion, ordenesActivas, modelosConFicha);
+            if (!uno.isEmpty()) {
+                resultado.add(uno.get(0));
+            }
+        }
+        return resultado;
+    }
+
+    /**
+     * Recalcula y persiste el estado de atención de un pedido.
+     */
+    @Transactional
+    public void actualizarEstadoAtencion(Pedido pedido) {
+        if (pedido == null) return;
+        if ("ENTREGADO".equals(pedido.getEstado())) {
+            pedido.setEstadoAtencion(ATENCION_ENTREGADO);
+            pedidoRepo.save(pedido);
+            return;
+        }
+        if ("CANCELADO".equals(pedido.getEstado())) {
+            pedido.setEstadoAtencion(ATENCION_CANCELADO);
+            pedidoRepo.save(pedido);
+            return;
+        }
+
+        Map<Integer, Integer> stock = new HashMap<>();
+        for (InventarioProducto inv : inventarioRepo.findAll()) {
+            stock.put(inv.getVariante().getIdVariante(), inv.getStockActual());
+        }
+        Map<Integer, Integer> reservadoTotal = new HashMap<>();
+        for (Object[] fila : reservaRepo.sumCantidadActivaAgrupadaPorVariante()) {
+            reservadoTotal.put(((Number) fila[0]).intValue(), ((Number) fila[1]).intValue());
+        }
+        Map<Integer, Integer> enProduccion = new HashMap<>();
+        Map<Integer, List<String>> ordenesActivas = new HashMap<>();
+        List<OrdenProduccion> ordenes = ordenRepo.findByPedidoIdPedidoAndEstadoNotInOrderByFechaCreacionDesc(
+                pedido.getIdPedido(), List.of("COMPLETADA", "CANCELADA"));
+        for (OrdenProduccion orden : ordenes) {
+            ordenesActivas.computeIfAbsent(pedido.getIdPedido(), k -> new ArrayList<>()).add(orden.getCodigo());
+            for (DetalleOrdenProduccion det : orden.getDetalles()) {
+                enProduccion.merge(det.getVariante().getIdVariante(),
+                        Math.max(det.getCantidadPendiente(), 0), Integer::sum);
+            }
+        }
+        Set<Integer> modelosConFicha = new HashSet<>(fichaRepo.findModelosConFichaActiva());
+
+        List<PedidoAtencion> atenciones = construirAtencion(pedido, stock, reservadoTotal,
+                enProduccion, ordenesActivas, modelosConFicha);
+        if (!atenciones.isEmpty()) {
+            PedidoAtencion atencion = atenciones.get(0);
+            if (!Objects.equals(pedido.getEstadoAtencion(), atencion.estadoAtencion())) {
+                pedido.setEstadoAtencion(atencion.estadoAtencion());
+                pedidoRepo.save(pedido);
+            }
+        }
+    }
+
+    private List<PedidoAtencion> construirAtencion(Pedido pedido,
+                                                    Map<Integer, Integer> stock,
+                                                    Map<Integer, Integer> reservadoTotal,
+                                                    Map<Integer, Integer> enProduccion,
+                                                    Map<Integer, List<String>> ordenesActivas,
+                                                    Set<Integer> modelosConFicha) {
+        if (pedido.getDetalles() == null || pedido.getDetalles().isEmpty()) {
+            return List.of();
+        }
+
+        Map<Integer, Integer> reservadoPorDetalle = new HashMap<>();
+        for (ReservaStockProducto reserva : reservaRepo
+                .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
+                        pedido.getIdPedido(), ReservaStockProducto.ESTADO_ACTIVA)) {
+            reservadoPorDetalle.merge(reserva.getDetallePedido().getIdDetallePedido(),
+                    reserva.getCantidad(), Integer::sum);
+        }
+
+        int totalPares = 0;
+        int totalReservado = 0;
+        int totalEnProduccion = 0;
+        int totalPorProducir = 0;
+        boolean faltaFicha = false;
+        boolean todoReservado = true;
+
+        List<LineaAtencion> lineas = new ArrayList<>();
+        for (DetallePedido detalle : pedido.getDetalles()) {
+            ProductoVariante variante = detalle.getVariante();
+            Integer idVariante = variante.getIdVariante();
+            int reservadoLinea = reservadoPorDetalle.getOrDefault(detalle.getIdDetallePedido(), 0);
+            int stockFisico = stock.getOrDefault(idVariante, 0);
+            int reservadoVariante = reservadoTotal.getOrDefault(idVariante, 0);
+            int enProd = enProduccion.getOrDefault(idVariante, 0);
+            int disponible = Math.max(stockFisico - reservadoVariante, 0);
+            int porProducir = Math.max(detalle.getCantidad() - reservadoLinea - enProd, 0);
+            boolean lineaFaltaFicha = variante.getModelo() == null
+                    || !modelosConFicha.contains(variante.getModelo().getIdModelo());
+            String estado = reservadoLinea >= detalle.getCantidad()
+                    ? "RESERVADO"
+                    : (enProd > 0 ? "EN_PRODUCCION" : (lineaFaltaFicha ? "FALTA_FICHA" : "POR_PRODUCIR"));
+
+            totalPares += detalle.getCantidad();
+            totalReservado += reservadoLinea;
+            totalEnProduccion += enProd;
+            totalPorProducir += porProducir;
+            faltaFicha |= lineaFaltaFicha;
+            todoReservado &= reservadoLinea >= detalle.getCantidad();
+
+            lineas.add(new LineaAtencion(
+                    detalle.getIdDetallePedido(),
+                    variante.getCodigoSku(),
+                    variante.getModelo() != null ? variante.getModelo().getNombre() : "Sin modelo",
+                    variante.getTalla() != null ? variante.getTalla().getNombre() : "",
+                    variante.getColor() != null ? variante.getColor().getNombre() : "",
+                    detalle.getCantidad(),
+                    stockFisico,
+                    reservadoLinea,
+                    reservadoVariante,
+                    disponible,
+                    enProd,
+                    porProducir,
+                    lineaFaltaFicha,
+                    estado
+            ));
+        }
+
+        List<String> ordenes = ordenesActivas.getOrDefault(pedido.getIdPedido(), List.of());
+        String estadoAtencion;
+        if (todoReservado) {
+            estadoAtencion = ATENCION_LISTO;
+        } else if (faltaFicha) {
+            estadoAtencion = ATENCION_FALTA_FICHA;
+        } else if (totalEnProduccion > 0) {
+            estadoAtencion = ATENCION_PRODUCCION;
+        } else if (totalReservado > 0) {
+            estadoAtencion = ATENCION_PARCIAL;
+        } else {
+            estadoAtencion = ATENCION_PENDIENTE;
+        }
+
+        boolean puedeGenerar = !todoReservado && !faltaFicha
+                && totalPorProducir > 0 && ordenes.isEmpty();
+        String motivo;
+        if (todoReservado) {
+            motivo = "Pedido cubierto por stock reservado. Listo para entregar.";
+        } else if (faltaFicha) {
+            motivo = "Falta ficha técnica activa para uno o más modelos.";
+        } else if (!ordenes.isEmpty()) {
+            motivo = "Ya existe una orden activa: " + String.join(", ", ordenes) + ".";
+        } else if (totalPorProducir > 0) {
+            motivo = "Faltan " + totalPorProducir + " pares por producir.";
+        } else {
+            motivo = "Sin pares pendientes de producir.";
+        }
+
+        String ordenesTexto = ordenes.isEmpty() ? "" : String.join(", ", ordenes);
+        PedidoAtencion atencion = new PedidoAtencion(
+                pedido.getIdPedido(),
+                pedido.getCodigo(),
+                pedido.getCliente() != null ? pedido.getCliente().getNombreRazonSocial() : "",
+                pedido.getFechaEntregaEstimada(),
+                pedido.getEstado(),
+                estadoAtencion,
+                totalPares,
+                totalReservado,
+                totalEnProduccion,
+                totalPorProducir,
+                faltaFicha,
+                puedeGenerar,
+                motivo,
+                ordenesTexto,
+                lineas
+        );
+        return List.of(atencion);
+    }
+
+    private void liberarReserva(ReservaStockProducto reserva, String motivo) {
+        reserva.setEstado(ReservaStockProducto.ESTADO_LIBERADA);
+        reserva.setFechaActualizacion(LocalDateTime.now());
+        reserva.setFechaLiberacion(LocalDateTime.now());
+        reserva.setMotivoLiberacion(motivo);
+        reservaRepo.save(reserva);
+    }
+
+    public record LineaAtencion(
+            Integer idDetallePedido,
+            String sku,
+            String modelo,
+            String talla,
+            String color,
+            int cantidad,
+            int stockFisico,
+            int reservado,
+            int reservadoTotal,
+            int disponible,
+            int enProduccion,
+            int porProducir,
+            boolean faltaFicha,
+            String estado
+    ) {
+        public boolean isReservada() {
+            return reservado >= cantidad;
+        }
+    }
+
+    public record PedidoAtencion(
+            Integer idPedido,
+            String codigo,
+            String cliente,
+            java.time.LocalDate fechaEntregaEstimada,
+            String estadoPedido,
+            String estadoAtencion,
+            int totalPares,
+            int totalReservado,
+            int totalEnProduccion,
+            int totalPorProducir,
+            boolean faltaFichaTecnica,
+            boolean puedeGenerarOrden,
+            String motivo,
+            String ordenesActivas,
+            List<LineaAtencion> lineas
+    ) {
+        public boolean isPuedeEntregar() {
+            return ATENCION_LISTO.equals(estadoAtencion)
+                    && !ATENCION_ENTREGADO.equals(estadoAtencion)
+                    && !ATENCION_CANCELADO.equals(estadoAtencion);
+        }
+
+        public String getEstadoAtencionTexto() {
+            return switch (estadoAtencion) {
+                case ATENCION_LISTO -> "Listo para entregar";
+                case ATENCION_PARCIAL -> "Reserva parcial";
+                case ATENCION_PRODUCCION -> "En producción";
+                case ATENCION_FALTA_FICHA -> "Falta ficha técnica";
+                case ATENCION_ENTREGADO -> "Entregado";
+                case ATENCION_CANCELADO -> "Cancelado";
+                default -> "Pendiente de producción";
+            };
+        }
+
+        public String getBadgeClass() {
+            return switch (estadoAtencion) {
+                case ATENCION_LISTO -> "bg-success";
+                case ATENCION_PARCIAL -> "bg-info text-dark";
+                case ATENCION_PRODUCCION -> "bg-warning text-dark";
+                case ATENCION_FALTA_FICHA -> "bg-danger";
+                case ATENCION_ENTREGADO -> "bg-secondary";
+                case ATENCION_CANCELADO -> "bg-dark";
+                default -> "bg-secondary";
+            };
+        }
+    }
+}

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -24,15 +25,21 @@ public class PedidoService {
     private final ClienteRepository clienteRepo;
     private final ProductoVarianteRepository varianteRepo;
     private final UsuarioRepository usuarioRepo;
+    private final ReservaService reservaService;
+    private final CatalogoService catalogoService;
 
     public PedidoService(PedidoRepository pedidoRepo,
                          ClienteRepository clienteRepo,
                          ProductoVarianteRepository varianteRepo,
-                         UsuarioRepository usuarioRepo) {
+                         UsuarioRepository usuarioRepo,
+                         ReservaService reservaService,
+                         CatalogoService catalogoService) {
         this.pedidoRepo = pedidoRepo;
         this.clienteRepo = clienteRepo;
         this.varianteRepo = varianteRepo;
         this.usuarioRepo = usuarioRepo;
+        this.reservaService = reservaService;
+        this.catalogoService = catalogoService;
     }
 
     @Transactional(readOnly = true)
@@ -146,6 +153,10 @@ public class PedidoService {
         pedido.setSubtotal(total);
         pedido.setTotal(total);
         pedidoRepo.save(pedido);
+
+        // El stock existente se separa inmediatamente. La reserva no descuenta:
+        // solo deja el pedido listo para entrega cuando está cubierto.
+        reservaService.reservarPedido(pedido);
     }
 
     @Transactional
@@ -155,8 +166,56 @@ public class PedidoService {
         }
         Pedido pedido = pedidoRepo.findById(idPedido)
                 .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado."));
+
+        if ("ENTREGADO".equals(nuevoEstado)) {
+            String usuario = pedido.getUsuario() != null ? pedido.getUsuario().getNombreUsuario() : "sistema";
+            entregarPedido(idPedido, usuario);
+            return;
+        }
+
         pedido.setEstado(nuevoEstado);
+        if ("CANCELADO".equals(nuevoEstado)) {
+            reservaService.liberarPedido(idPedido, "Pedido cancelado");
+            pedido.setEstadoAtencion(ReservaService.ATENCION_CANCELADO);
+        }
         pedidoRepo.save(pedido);
+        reservaService.actualizarEstadoAtencion(pedido);
+    }
+
+    /**
+     * Entrega real del pedido: descuenta stock físico y consume las reservas.
+     * Cambiar el estado a ENTREGADO delega en este método para no saltarse el
+     * inventario.
+     */
+    @Transactional
+    public void entregarPedido(Integer idPedido, String nombreUsuario) {
+        Pedido pedido = pedidoRepo.findById(idPedido)
+                .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado."));
+        if ("CANCELADO".equals(pedido.getEstado())) {
+            throw new IllegalArgumentException("No se puede entregar un pedido cancelado.");
+        }
+        if ("ENTREGADO".equals(pedido.getEstado())) {
+            throw new IllegalArgumentException("El pedido ya fue entregado.");
+        }
+        if (pedido.getDetalles() == null || pedido.getDetalles().isEmpty()) {
+            throw new IllegalArgumentException("El pedido no tiene productos para entregar.");
+        }
+
+        for (DetallePedido detalle : pedido.getDetalles()) {
+            catalogoService.registrarMovimiento(
+                    detalle.getVariante().getIdVariante(),
+                    "SALIDA_ENTREGA_PEDIDO",
+                    detalle.getCantidad(),
+                    "Entrega del pedido " + pedido.getCodigo() + " a "
+                            + (pedido.getCliente() != null ? pedido.getCliente().getNombreRazonSocial() : ""),
+                    nombreUsuario
+            );
+        }
+
+        pedido.setEstado("ENTREGADO");
+        pedido.setFechaEntregaReal(LocalDateTime.now());
+        pedidoRepo.save(pedido);
+        reservaService.consumirPedido(idPedido, "Entrega del pedido " + pedido.getCodigo());
     }
 
     private String generarCodigoPedido() {

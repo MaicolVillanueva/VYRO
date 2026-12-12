@@ -18,8 +18,8 @@
                     <h4 class="mb-0 fw-bold">Producción</h4>
                     <span class="sf-total-pill">
                         <strong class="text-light" id="cntProdVisibles"
-                                th:text="${tabActiva == 'lotes' ? #lists.size(lotes) : (tabActiva == 'calidad' ? #lists.size(lotesCalidad) : #lists.size(ordenes))}">0</strong>
-                        <span th:text="${tabActiva == 'lotes' ? 'lotes' : (tabActiva == 'calidad' ? 'por revisar' : 'órdenes')}">órdenes</span>
+                                th:text="${tabActiva == 'lotes' ? #lists.size(lotes) : (tabActiva == 'calidad' ? #lists.size(lotesCalidad) : (tabActiva == 'pedidos' ? #lists.size(pedidosAtencion) : #lists.size(ordenes)))}">0</strong>
+                        <span th:text="${tabActiva == 'lotes' ? 'lotes' : (tabActiva == 'calidad' ? 'por revisar' : (tabActiva == 'pedidos' ? 'pedidos por atender' : 'órdenes'))}">órdenes</span>
                     </span>
                 </div>
 
@@ -106,6 +106,14 @@
 
             <!-- PESTAÑAS DEL FLUJO PRODUCTIVO -->
             <ul class="nav nav-pills mb-4 gap-2">
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${tabActiva == 'pedidos' ? 'active' : 'bg-dark text-secondary'}"
+                       th:href="@{/produccion(tab='pedidos')}">
+                        <i class="bi bi-inbox me-1"></i> Pedidos por atender
+                        <span th:if="${pedidosPendientes > 0}" class="badge bg-danger text-white ms-1"
+                              th:text="${pedidosPendientes}"></span>
+                    </a>
+                </li>
                 <li class="nav-item">
                     <a class="nav-link" th:classappend="${tabActiva == 'ordenes' ? 'active' : 'bg-dark text-secondary'}"
                        th:href="@{/produccion(tab='ordenes')}">
@@ -788,6 +796,127 @@
                     </div>
                 </div>
             </div>
+
+            <!-- ========================================================= -->
+            <!-- PESTAÑA 0: PEDIDOS POR ATENDER (STOCK / RESERVAS / FALTANTES) -->
+            <!-- ========================================================= -->
+            <div th:if="${tabActiva == 'pedidos'}">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <div>
+                        <h5 class="mb-1 fw-bold">Pedidos por atender</h5>
+                        <div class="small text-secondary">
+                            Stock físico, reservas por pedido, pares en producción y faltantes reales.
+                        </div>
+                    </div>
+                    <form th:action="@{/produccion/pedidos/renovar-reservas}" method="post" class="mb-0">
+                        <button type="submit" class="btn btn-outline-info btn-sm">
+                            <i class="bi bi-arrow-repeat me-1"></i> Actualizar reservas con el stock actual
+                        </button>
+                    </form>
+                </div>
+
+                <div th:if="${#lists.isEmpty(pedidosAtencion)}"
+                     class="card sf-kpi-card">
+                    <div class="card-body text-center text-secondary py-5">
+                        <i class="bi bi-inbox fs-1 d-block mb-2"></i>
+                        No hay pedidos pendientes de atención.
+                    </div>
+                </div>
+
+                <div th:each="at : ${pedidosAtencion}" class="card sf-kpi-card mb-3 item-pedido-atencion">
+                    <div class="card-body">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="d-flex align-items-center flex-wrap gap-2">
+                                    <span class="fw-bold text-warning fs-6" th:text="${at.codigo}">PED-0001</span>
+                                    <span class="badge" th:classappend="${at.badgeClass}"
+                                          th:text="${at.estadoAtencionTexto}">Estado</span>
+                                    <span class="badge bg-dark bg-opacity-50 text-secondary"
+                                          th:text="${at.estadoPedido}">CONFIRMADO</span>
+                                </div>
+                                <div class="small text-secondary mt-1">
+                                    <i class="bi bi-person me-1"></i>
+                                    <span th:text="${at.cliente}">Cliente</span>
+                                    <span class="mx-2">•</span>
+                                    <i class="bi bi-calendar-event me-1"></i>
+                                    Entrega:
+                                    <span th:text="${at.fechaEntregaEstimada != null ? #temporals.format(at.fechaEntregaEstimada, 'dd/MM/yyyy') : 'sin fecha'}">--</span>
+                                </div>
+                            </div>
+                            <div class="text-end small">
+                                <div><span class="text-secondary">Pares:</span>
+                                    <strong class="text-light" th:text="${at.totalPares}">0</strong></div>
+                                <div><span class="text-secondary">Reservados:</span>
+                                    <strong class="text-success" th:text="${at.totalReservado}">0</strong></div>
+                                <div><span class="text-secondary">En producción:</span>
+                                    <strong class="text-info" th:text="${at.totalEnProduccion}">0</strong></div>
+                                <div><span class="text-secondary">Faltantes:</span>
+                                    <strong class="text-warning" th:text="${at.totalPorProducir}">0</strong></div>
+                            </div>
+                        </div>
+
+                        <div class="small mt-2"
+                             th:classappend="${at.puedeGenerarOrden ? 'text-warning' : 'text-secondary'}"
+                             th:text="${at.motivo}">Motivo</div>
+                        <div th:if="${!#strings.isEmpty(at.ordenesActivas)}"
+                             class="small text-info mt-1">
+                            <i class="bi bi-gear-wide-connected me-1"></i>
+                            Orden activa: <span th:text="${at.ordenesActivas}"></span>
+                        </div>
+
+                        <div class="table-responsive mt-3">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead>
+                                <tr>
+                                    <th>SKU</th>
+                                    <th>Modelo / Variante</th>
+                                    <th class="text-center">Pedido</th>
+                                    <th class="text-center">Stock</th>
+                                    <th class="text-center">Reservado</th>
+                                    <th class="text-center">En prod.</th>
+                                    <th class="text-center">Faltante</th>
+                                    <th>Estado</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:each="ln : ${at.lineas}">
+                                    <td class="fw-semibold text-warning" th:text="${ln.sku}"></td>
+                                    <td class="small" th:text="${ln.modelo + ' · ' + ln.talla + ' · ' + ln.color}"></td>
+                                    <td class="text-center" th:text="${ln.cantidad}"></td>
+                                    <td class="text-center text-secondary" th:text="${ln.stockFisico}"></td>
+                                    <td class="text-center text-success fw-semibold" th:text="${ln.reservado}"></td>
+                                    <td class="text-center text-info" th:text="${ln.enProduccion}"></td>
+                                    <td class="text-center text-warning fw-bold" th:text="${ln.porProducir}"></td>
+                                    <td>
+                                        <span class="badge"
+                                              th:classappend="${ln.estado == 'RESERVADO' ? 'bg-success' : (ln.estado == 'EN_PRODUCCION' ? 'bg-info text-dark' : (ln.estado == 'FALTA_FICHA' ? 'bg-danger' : 'bg-secondary'))}"
+                                              th:text="${ln.estado == 'RESERVADO' ? 'Reservado' : (ln.estado == 'EN_PRODUCCION' ? 'En producción' : (ln.estado == 'FALTA_FICHA' ? 'Falta ficha' : 'Por producir'))}"></span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                            <form th:if="${at.puedeGenerarOrden}"
+                                  th:action="@{/produccion/ordenes/desde-pedido}" method="post" class="d-flex gap-2">
+                                <input type="hidden" name="idPedido" th:value="${at.idPedido}">
+                                <input type="text" name="observacion" class="form-control form-control-sm"
+                                       style="min-width: 240px;" placeholder="Observación para la orden (opcional)">
+                                <button type="submit" class="btn btn-primary btn-sm">
+                                    <i class="bi bi-plus-lg me-1"></i> Generar orden por faltantes
+                                </button>
+                            </form>
+                            <form th:if="${at.puedeEntregar}" th:action="@{/pedidos/{id}/entregar(id=${at.idPedido})}"
+                                  method="post" class="mb-0">
+                                <button type="submit" class="btn btn-success btn-sm">
+                                    <i class="bi bi-box-arrow-up-right me-1"></i> Entregar y descontar stock
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </main>
     </div>
 </div>
@@ -805,13 +934,18 @@
             <form th:action="@{/produccion/ordenes/desde-pedido}" method="post">
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label small">Pedido pendiente o confirmado</label>
+                        <label class="form-label small">Pedido con faltantes por producir</label>
                         <select name="idPedido" class="form-select form-select-sm" required>
                             <option value="">-- Selecciona un pedido --</option>
-                            <option th:each="ped : ${pedidosFabricables}" th:value="${ped.idPedido}"
-                                    th:text="${ped.codigo + ' | ' + ped.cliente.nombreRazonSocial + ' (' + ped.totalPares + ' pares - ' + ped.estado + ')'}"></option>
+                            <option th:each="at : ${pedidosAtencion}"
+                                    th:if="${at.puedeGenerarOrden}"
+                                    th:value="${at.idPedido}"
+                                    th:text="${at.codigo + ' | ' + at.cliente + ' (' + at.totalPorProducir + ' pares faltantes - ' + at.estadoAtencionTexto + ')'}"></option>
                         </select>
-                        <div class="form-text">Cada modelo del pedido debe tener una receta activa en Costeo por Par.</div>
+                        <div class="form-text">
+                            Solo aparecen pedidos con faltantes y sin una orden activa. La orden incluye únicamente
+                            los pares que no cubre el stock reservado.
+                        </div>
                     </div>
                     <div>
                         <label class="form-label small">Observación (opcional)</label>
@@ -1153,8 +1287,9 @@
         else if (tabActualProd === 'lotes') filtrarLotes();
         else {
             const txt = (document.getElementById('buscarProduccion').value || '').trim().toLowerCase();
+            const selector = tabActualProd === 'pedidos' ? '.item-pedido-atencion' : '.item-calidad';
             let visibles = 0;
-            document.querySelectorAll('.item-calidad').forEach(el => {
+            document.querySelectorAll(selector).forEach(el => {
                 const show = (!txt || el.textContent.toLowerCase().includes(txt));
                 el.style.display = show ? '' : 'none';
                 if (show) visibles++;

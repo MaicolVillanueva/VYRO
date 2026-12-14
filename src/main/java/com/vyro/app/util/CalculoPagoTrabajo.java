@@ -163,9 +163,13 @@ public final class CalculoPagoTrabajo {
     }
 
     private static BigDecimal aplicarRegla(BigDecimal cantidadExacta, String regla) {
-        if (REGLA_SOLO_DOCENA_COMPLETA.equals(regla)
-                || REGLA_SOLO_PAR_COMPLETO.equals(regla)) {
+        if (REGLA_SOLO_DOCENA_COMPLETA.equals(regla)) {
             return cantidadExacta.setScale(0, RoundingMode.FLOOR);
+        }
+        if (REGLA_SOLO_PAR_COMPLETO.equals(regla)) {
+            // Los pares son enteros. Si la tarifa está en docenas, la fracción
+            // 10/12 representa exactamente 10 pares completos y sí se paga.
+            return cantidadExacta.setScale(ESCALA_CANTIDAD, RoundingMode.HALF_UP);
         }
         if (REGLA_REDONDEAR_ARRIBA.equals(regla)) {
             return cantidadExacta.setScale(0, RoundingMode.CEILING);

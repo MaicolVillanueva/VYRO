@@ -86,8 +86,21 @@ public class DetalleFichaTecnica {
         if (material == null || material.getCostoPromedio() == null) {
             return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
         }
-        return getConsumoPorPar(talla).multiply(material.getCostoPromedio())
-                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+        if (buscarConsumoTalla(talla).isPresent()) {
+            // El consumo por talla ya está expresado por par.
+            return getConsumoPorPar(talla).multiply(material.getCostoPromedio())
+                    .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+        }
+        // Se multiplica la cantidad original por el costo y recién al final se
+        // divide entre 12. Así no se redondea el consumo por par antes del
+        // importe final.
+        BigDecimal costoTotal = cantidadOriginal.multiply(material.getCostoPromedio());
+        if (CalculadoraConsumo.BASE_DOCENA.equals(
+                CalculadoraConsumo.normalizarBase(baseConsumo))) {
+            return costoTotal.divide(CalculadoraConsumo.PARES_POR_DOCENA,
+                    CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+        }
+        return costoTotal.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
     }
 
     public BigDecimal getCostoPorDocena() {
@@ -102,7 +115,17 @@ public class DetalleFichaTecnica {
         if (material == null || material.getCostoPromedio() == null) {
             return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
         }
-        return getConsumoPorDocena(talla).multiply(material.getCostoPromedio())
+        if (buscarConsumoTalla(talla).isPresent()) {
+            return getConsumoPorPar(talla)
+                    .multiply(CalculadoraConsumo.PARES_POR_DOCENA)
+                    .multiply(material.getCostoPromedio())
+                    .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+        }
+        BigDecimal cantidadDocena = CalculadoraConsumo.BASE_DOCENA.equals(
+                CalculadoraConsumo.normalizarBase(baseConsumo))
+                ? cantidadOriginal
+                : cantidadOriginal.multiply(CalculadoraConsumo.PARES_POR_DOCENA);
+        return cantidadDocena.multiply(material.getCostoPromedio())
                 .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
     }
 

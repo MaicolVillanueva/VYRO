@@ -16,6 +16,9 @@ public interface RegistroTrabajoRepository extends JpaRepository<RegistroTrabajo
     @EntityGraph(attributePaths = {"trabajador", "modelo", "tarifa", "tarifa.modalidad", "tarifa.etapa", "etapa", "liquidacion", "avances"})
     List<RegistroTrabajo> findByTrabajadorIdTrabajadorOrderByFechaDesc(Integer idTrabajador);
 
+    @EntityGraph(attributePaths = {"etapa", "modelo"})
+    List<RegistroTrabajo> findByModeloIdModeloOrderByFechaDesc(Integer idModelo);
+
     @EntityGraph(attributePaths = {"trabajador", "modelo", "tarifa", "tarifa.modalidad", "tarifa.etapa", "etapa", "liquidacion", "avances"})
     List<RegistroTrabajo> findByLiquidacionIsNullOrderByFechaDesc();
 

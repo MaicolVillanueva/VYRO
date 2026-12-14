@@ -1,6 +1,7 @@
 package com.vyro.app.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -9,6 +10,7 @@ import java.util.List;
 
 @Entity
 @Table(name = "lote_produccion")
+@BatchSize(size = 50)
 public class LoteProduccion {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -49,14 +51,17 @@ public class LoteProduccion {
 
     @OneToMany(mappedBy = "lote")
     @OrderBy("idLoteEtapa ASC")
+    @BatchSize(size = 50)
     private List<LoteEtapa> etapas = new ArrayList<>();
 
     @OneToMany(mappedBy = "lote")
     @OrderBy("idConsumo ASC")
+    @BatchSize(size = 50)
     private List<ConsumoMaterialLote> consumos = new ArrayList<>();
 
     @OneToMany(mappedBy = "lote")
     @OrderBy("fecha DESC")
+    @BatchSize(size = 50)
     private List<ControlCalidad> controles = new ArrayList<>();
 
     public LoteEtapa getEtapaActual() {

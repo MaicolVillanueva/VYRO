@@ -12,7 +12,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -67,6 +69,62 @@ public class PagoTrabajadorService {
                 : registroRepo.findTop40ByOrderByFechaDesc();
         registros.forEach(this::inicializarRegistro);
         return registros;
+    }
+
+    /**
+     * Calcula la mano de obra real por par de un modelo a partir de los
+     * registros de producción. Para no mezclar etapas distintas, se obtiene
+     * el costo promedio de cada etapa y luego se suman; así un lote que pasó
+     * por corte, aparado y armado refleja el trabajo completo.
+     */
+    @Transactional(readOnly = true)
+    public CostoManoObraModelo calcularCostoManoObraModelo(Integer idModelo) {
+        if (idModelo == null) {
+            return new CostoManoObraModelo(BigDecimal.ZERO, false, 0);
+        }
+        List<RegistroTrabajo> registros = registroRepo.findByModeloIdModeloOrderByFechaDesc(idModelo);
+        Map<Integer, BigDecimal[]> acumuladoPorEtapa = new LinkedHashMap<>();
+        int registrosUsados = 0;
+
+        for (RegistroTrabajo registro : registros) {
+            int pares = paresConsiderados(registro);
+            BigDecimal monto = registro.getMontoGenerado();
+            if (pares <= 0 || monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            Integer claveEtapa = registro.getEtapa() != null
+                    ? registro.getEtapa().getIdEtapa() : 0;
+            BigDecimal[] acumulado = acumuladoPorEtapa.computeIfAbsent(
+                    claveEtapa, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            acumulado[0] = acumulado[0].add(monto);
+            acumulado[1] = acumulado[1].add(BigDecimal.valueOf(pares));
+            registrosUsados++;
+        }
+
+        if (registrosUsados == 0) {
+            return new CostoManoObraModelo(BigDecimal.ZERO, false, 0);
+        }
+
+        BigDecimal costoPorPar = BigDecimal.ZERO;
+        for (BigDecimal[] etapa : acumuladoPorEtapa.values()) {
+            if (etapa[1].compareTo(BigDecimal.ZERO) > 0) {
+                costoPorPar = costoPorPar.add(
+                        etapa[0].divide(etapa[1], CalculoPagoTrabajo.ESCALA_CANTIDAD, RoundingMode.HALF_UP));
+            }
+        }
+        return new CostoManoObraModelo(
+                costoPorPar.setScale(CalculoPagoTrabajo.ESCALA_CANTIDAD, RoundingMode.HALF_UP),
+                true,
+                registrosUsados);
+    }
+
+    private int paresConsiderados(RegistroTrabajo registro) {
+        String tipo = CalculoPagoTrabajo.normalizarTipoCantidad(registro.getTipoCantidadPago());
+        return switch (tipo) {
+            case CalculoPagoTrabajo.TIPO_APROBADOS -> n(registro.getParesAprobados());
+            case CalculoPagoTrabajo.TIPO_TERMINADOS -> n(registro.getParesTerminados());
+            default -> n(registro.getParesTrabajados());
+        };
     }
 
     @Transactional(readOnly = true)
@@ -162,10 +220,7 @@ public class PagoTrabajadorService {
         }
 
         String base = CalculoPagoTrabajo.normalizarBase(tarifa.getBaseCalculo());
-        int pares = CalculoPagoTrabajo.BASE_DOCENA.equals(base)
-                ? cantidad.multiply(java.math.BigDecimal.valueOf(12))
-                    .setScale(0, RoundingMode.HALF_UP).intValue()
-                : cantidad.setScale(0, RoundingMode.HALF_UP).intValue();
+        int pares = paresExactos(cantidad, base);
         if (pares <= 0) {
             throw new IllegalArgumentException("La cantidad equivale a cero pares.");
         }
@@ -278,6 +333,19 @@ public class PagoTrabajadorService {
         BigDecimal montoPrevio = BigDecimal.ZERO;
         BigDecimal cantidadPagadaPrevia = BigDecimal.ZERO;
         RegistroTrabajo registro = existenteOpt.orElse(null);
+
+        // Un avance ya generado conserva la tarifa y la regla con las que nació.
+        // Solo el primer avance toma los valores actuales de la tarifa.
+        BigDecimal tarifaAplicada = registro != null && registro.getTarifaMonto() != null
+                && registro.getTarifaMonto().compareTo(BigDecimal.ZERO) > 0
+                ? registro.getTarifaMonto() : tarifa.getMonto();
+        String baseAplicada = registro != null && registro.getBaseCalculo() != null
+                ? registro.getBaseCalculo() : tarifa.getBaseCalculo();
+        String tipoAplicado = registro != null && registro.getTipoCantidadPago() != null
+                ? registro.getTipoCantidadPago() : tarifa.getTipoCantidadPago();
+        String reglaAplicada = registro != null && registro.getReglaFraccion() != null
+                ? registro.getReglaFraccion() : tarifa.getReglaFraccion();
+
         if (registro != null) {
             trabajadosPrevios = n(registro.getParesTrabajados());
             terminadosPrevios = n(registro.getParesTerminados());
@@ -287,14 +355,24 @@ public class PagoTrabajadorService {
             montoPrevio = registro.getMontoGenerado() != null ? registro.getMontoGenerado() : BigDecimal.ZERO;
             CalculoPagoTrabajo.Resultado previo = CalculoPagoTrabajo.calcular(
                     trabajadosPrevios, terminadosPrevios, aprobadosPrevios, rechazadosPrevios,
-                    reparablesPrevios, registro.getTarifaMonto(), registro.getBaseCalculo(),
-                    registro.getTipoCantidadPago(), registro.getReglaFraccion());
+                    reparablesPrevios, tarifaAplicada, baseAplicada, tipoAplicado, reglaAplicada);
             cantidadPagadaPrevia = previo.cantidadPagada();
         }
 
-        if (paresTrabajadosAcum < trabajadosPrevios || paresTerminadosAcum < terminadosPrevios
-                || paresAprobadosAcum < aprobadosPrevios || paresRechazadosAcum < rechazadosPrevios
-                || paresReparablesAcum < reparablesPrevios) {
+        // Los pares trabajados y terminados son hitos físicos: una vez alcanzados
+        // no pueden retroceder. En cambio, aprobados/reparables/rechazados son
+        // clasificaciones de calidad y sí pueden reclasificarse (por ejemplo, un
+        // par reparable que luego se aprueba). Lo que nunca puede bajar es la
+        // cantidad que se está pagando ni el importe ya generado.
+        boolean disminuyeHitoFisico = paresTrabajadosAcum < trabajadosPrevios
+                || paresTerminadosAcum < terminadosPrevios;
+        boolean disminuyeCantidadPagada = switch (CalculoPagoTrabajo
+                .normalizarTipoCantidad(tipoAplicado)) {
+            case CalculoPagoTrabajo.TIPO_APROBADOS -> paresAprobadosAcum < aprobadosPrevios;
+            case CalculoPagoTrabajo.TIPO_TERMINADOS -> paresTerminadosAcum < terminadosPrevios;
+            default -> paresTrabajadosAcum < trabajadosPrevios;
+        };
+        if (disminuyeHitoFisico || disminuyeCantidadPagada) {
             throw new IllegalArgumentException(
                     "Los avances acumulados no pueden disminuir. Registra una corrección con un nuevo avance.");
         }
@@ -302,8 +380,7 @@ public class PagoTrabajadorService {
         CalculoPagoTrabajo.Resultado resultado = CalculoPagoTrabajo.calcular(
                 paresTrabajadosAcum, paresTerminadosAcum, paresAprobadosAcum,
                 paresRechazadosAcum, paresReparablesAcum,
-                tarifa.getMonto(), tarifa.getBaseCalculo(), tarifa.getTipoCantidadPago(),
-                tarifa.getReglaFraccion());
+                tarifaAplicada, baseAplicada, tipoAplicado, reglaAplicada);
         BigDecimal montoTotal = resultado.monto();
         if (montoTotal.compareTo(montoPrevio) < 0) {
             throw new IllegalArgumentException(
@@ -342,7 +419,7 @@ public class PagoTrabajadorService {
         registro.setParesAprobados(paresAprobadosAcum);
         registro.setParesRechazados(paresRechazadosAcum);
         registro.setParesReparables(paresReparablesAcum);
-        registro.setTarifaMonto(tarifa.getMonto());
+        registro.setTarifaMonto(tarifaAplicada);
         registro.setTarifaModalidad(tarifa.getModalidad() != null ? tarifa.getModalidad().getNombre() : null);
         registro.setBaseCalculo(resultado.baseCalculo());
         registro.setTipoCantidadPago(resultado.tipoCantidadPago());
@@ -550,6 +627,9 @@ public class PagoTrabajadorService {
         pago.setReferencia(referencia != null && !referencia.isBlank() ? referencia.trim() : null);
         pago.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : null);
         pagoRepo.save(pago);
+        // Mantiene sincronizada la colección en memoria para saldos y pagos
+        // consecutivos dentro de la misma transacción.
+        liq.getPagos().add(pago);
 
         BigDecimal nuevoSaldo = saldoActual.subtract(monto);
         liq.setEstado(nuevoSaldo.compareTo(BigDecimal.ZERO) <= 0 ? "PAGADO" : "PARCIAL");
@@ -638,6 +718,23 @@ public class PagoTrabajadorService {
         return valor == null ? 0 : Math.max(valor, 0);
     }
 
+    /**
+     * Convierte una cantidad expresada en pares o docenas a pares enteros sin
+     * redondear silenciosamente. Por ejemplo, 0.5 docenas = 6 pares, pero
+     * 0.33 docenas = 3.96 pares se rechaza porque no representa pares completos.
+     */
+    private int paresExactos(BigDecimal cantidad, String base) {
+        BigDecimal pares = CalculoPagoTrabajo.BASE_DOCENA.equals(base)
+                ? cantidad.multiply(BigDecimal.valueOf(12))
+                : cantidad;
+        try {
+            return pares.stripTrailingZeros().intValueExact();
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(
+                    "La cantidad debe representar pares completos; no se redondea automáticamente.");
+        }
+    }
+
     public record LotePagoDisponible(Integer idLote, String codigo, String sku, String modelo,
                                      Integer cantidadProgramada, Integer cantidadTerminada,
                                      String estado) {
@@ -645,5 +742,8 @@ public class PagoTrabajadorService {
 
     public record ResultadoAvance(RegistroTrabajo registro, BigDecimal montoTotal,
                                   BigDecimal montoDelta) {
+    }
+
+    public record CostoManoObraModelo(BigDecimal costoPorPar, boolean real, int registrosUsados) {
     }
 }

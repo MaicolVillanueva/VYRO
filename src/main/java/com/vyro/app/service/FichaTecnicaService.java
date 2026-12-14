@@ -19,19 +19,22 @@ public class FichaTecnicaService {
     private final InventarioMaterialRepository inventarioMaterialRepo;
     private final TallaRepository tallaRepo;
     private final ConsumoFichaTallaRepository consumoFichaTallaRepo;
+    private final PagoTrabajadorService pagoTrabajadorService;
 
     public FichaTecnicaService(FichaTecnicaRepository fichaRepo,
                                ModeloRepository modeloRepo,
                                MaterialRepository materialRepo,
                                InventarioMaterialRepository inventarioMaterialRepo,
                                TallaRepository tallaRepo,
-                               ConsumoFichaTallaRepository consumoFichaTallaRepo) {
+                               ConsumoFichaTallaRepository consumoFichaTallaRepo,
+                               PagoTrabajadorService pagoTrabajadorService) {
         this.fichaRepo = fichaRepo;
         this.modeloRepo = modeloRepo;
         this.materialRepo = materialRepo;
         this.inventarioMaterialRepo = inventarioMaterialRepo;
         this.tallaRepo = tallaRepo;
         this.consumoFichaTallaRepo = consumoFichaTallaRepo;
+        this.pagoTrabajadorService = pagoTrabajadorService;
     }
 
     @Transactional(readOnly = true)
@@ -345,7 +348,7 @@ public class FichaTecnicaService {
         BigDecimal costoMateriales = ficha.getCostoMaterialesPorPar(talla)
                 .multiply(BigDecimal.valueOf(paresObjetivo))
                 .setScale(2, RoundingMode.HALF_UP);
-        BigDecimal costoManoObra = ficha.getCostoManoObraPorPar()
+        BigDecimal costoManoObra = ficha.getCostoManoObraEfectivoPorPar()
                 .multiply(BigDecimal.valueOf(paresObjetivo))
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal otrosGastos = ficha.getOtrosGastosPorPar()
@@ -378,6 +381,11 @@ public class FichaTecnicaService {
         if (ficha == null) return;
         if (ficha.getModelo() != null) {
             ficha.getModelo().getNombre();
+            PagoTrabajadorService.CostoManoObraModelo real =
+                    pagoTrabajadorService.calcularCostoManoObraModelo(ficha.getModelo().getIdModelo());
+            if (real.real()) {
+                ficha.aplicarCostoManoObraReal(real.costoPorPar());
+            }
         }
         ficha.getDetalles().forEach(det -> {
             if (det.getMaterial() != null) {

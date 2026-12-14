@@ -267,9 +267,14 @@
                                             </div>
 
                                             <div class="text-end">
-                                                <div class="sf-metric-label">Mano de obra</div>
+                                                <div class="sf-metric-label">
+                                                    Mano de obra
+                                                    <span th:if="${ft.costoManoObraRealDisponible}"
+                                                          class="badge bg-success bg-opacity-25 text-success ms-1"
+                                                          title="Calculada desde avances reales de trabajadores">real</span>
+                                                </div>
                                                 <div class="sf-metric-value fs-6 text-info"
-                                                     th:text="${'S/ ' + #numbers.formatDecimal(ft.costoManoObraPorPar, 1, 2)}"></div>
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(ft.costoManoObraEfectivoPorPar, 1, 2)}"></div>
                                             </div>
 
                                             <div class="text-end">
@@ -294,8 +299,8 @@
                                             <div class="text-end" style="min-width: 96px;">
                                                 <div class="sf-metric-label">Utilidad neta</div>
                                                 <div class="sf-metric-value"
-                                                     th:classappend="${ft.utilidadNetaPorPar > 0 ? 'text-success' : 'text-danger'}"
-                                                     th:text="${'S/ ' + #numbers.formatDecimal(ft.utilidadNetaPorPar, 1, 2)}"></div>
+                                                     th:classappend="${ft.utilidadNetaEfectivaPorPar > 0 ? 'text-success' : 'text-danger'}"
+                                                     th:text="${'S/ ' + #numbers.formatDecimal(ft.utilidadNetaEfectivaPorPar, 1, 2)}"></div>
                                             </div>
 
                                             <div class="d-flex align-items-center gap-2">
@@ -599,7 +604,7 @@
                                 <option value="">-- Selecciona un modelo --</option>
                                 <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
                                         th:selected="${fichaBase != null and fichaBase.modelo.idModelo == mdl.idModelo}"
-                                        th:text="${mdl.codigo + ' - ' + mdl.nombre + ' (Base: S/ ' + #numbers.formatDecimal(mdl.precioBase, 1, 2) + ')'}"></option>
+                                        th:text="${mdl.codigo + ' - ' + mdl.nombre + ' (S/ ' + #numbers.formatDecimal(mdl.precioVentaPorPar, 1, 2) + ' / par · S/ ' + #numbers.formatDecimal(mdl.precioVentaPorDocena, 1, 2) + ' / docena)'}"></option>
                             </select>
                             <div class="form-text">Si el modelo ya tenía receta, se guardará como una nueva versión y la anterior quedará en el historial.</div>
                         </div>
@@ -637,11 +642,12 @@
                         <table class="table table-sm align-middle">
                             <thead>
                             <tr>
-                                <th style="width: 42%">Material / Insumo</th>
-                                <th style="width: 18%">Cantidad original</th>
-                                <th style="width: 14%">Base</th>
-                                <th style="width: 20%" class="text-end">Costo estimado / par</th>
-                                <th style="width: 6%"></th>
+                                <th style="width: 34%">Material / Insumo</th>
+                                <th style="width: 17%">Cantidad original</th>
+                                <th style="width: 16%">La cantidad es...</th>
+                                <th style="width: 14%" class="text-end">Costo / par</th>
+                                <th style="width: 14%" class="text-end">Costo / docena</th>
+                                <th style="width: 5%"></th>
                             </tr>
                             </thead>
                             <tbody id="tbodyFicha">
@@ -664,11 +670,12 @@
                                     </td>
                                     <td>
                                         <select name="basesConsumo" class="form-select form-select-sm sel-base-ficha" onchange="recalcularCostoReceta()">
-                                            <option value="PAR" th:selected="${det.baseConsumo == 'PAR'}">Por par</option>
-                                            <option value="DOCENA" th:selected="${det.baseConsumo == 'DOCENA'}">Por docena</option>
+                                            <option value="PAR" th:selected="${det.baseConsumo == 'PAR'}">Por par (1 par)</option>
+                                            <option value="DOCENA" th:selected="${det.baseConsumo == 'DOCENA'}">Por docena (12 pares)</option>
                                         </select>
                                     </td>
                                     <td class="text-end fw-semibold text-warning cel-costo-par">S/ 0.00</td>
+                                    <td class="text-end fw-semibold text-info cel-costo-docena">S/ 0.00</td>
                                     <td class="text-end">
                                         <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">×</button>
                                     </td>
@@ -691,11 +698,12 @@
                                 </td>
                                 <td>
                                     <select name="basesConsumo" class="form-select form-select-sm sel-base-ficha" onchange="recalcularCostoReceta()">
-                                        <option value="PAR">Por par</option>
-                                        <option value="DOCENA">Por docena</option>
+                                        <option value="PAR">Por par (1 par)</option>
+                                        <option value="DOCENA">Por docena (12 pares)</option>
                                     </select>
                                 </td>
                                 <td class="text-end fw-semibold text-warning cel-costo-par">S/ 0.00</td>
+                                <td class="text-end fw-semibold text-info cel-costo-docena">S/ 0.00</td>
                                 <td class="text-end">
                                     <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">×</button>
                                 </td>
@@ -711,8 +719,11 @@
 
                 <div class="modal-footer border-secondary border-opacity-25 d-flex justify-content-between">
                     <div>
-                        <div class="small text-secondary">Costo estimado de fabricación por par</div>
-                        <div class="fs-5 fw-bold text-warning" id="totalCostoPar">S/ 0.00</div>
+                        <div class="small text-secondary">Costo estimado de fabricación</div>
+                        <div class="d-flex flex-wrap align-items-baseline gap-2">
+                            <div class="fs-5 fw-bold text-warning" id="totalCostoPar">S/ 0.00 / par</div>
+                            <div class="small fw-semibold text-info" id="totalCostoDocena">S/ 0.00 / docena</div>
+                        </div>
                         <div class="small text-secondary" id="desgloseCostoPar">Materiales: S/ 0.00 · Mano de obra: S/ 0.00 · Otros: S/ 0.00</div>
                     </div>
                     <div class="d-flex gap-2">
@@ -815,17 +826,24 @@
             const costoUnit = parseFloat(opc ? (opc.getAttribute('data-costo') || '0') : '0');
             const cantOriginal = parseFloat(fila.querySelector('.inp-cant-ficha').value || '0');
             const base = fila.querySelector('.sel-base-ficha').value;
+            // La base indica cómo está expresada la cantidad: si es por docena,
+            // se divide entre 12 para obtener el consumo por par. El costo por
+            // docena siempre es 12 veces el costo por par.
             const cantPorPar = base === 'DOCENA' ? cantOriginal / 12 : cantOriginal;
-            const sub = costoUnit * cantPorPar;
-            fila.querySelector('.cel-costo-par').textContent = 'S/ ' + sub.toFixed(2);
-            materiales += sub;
+            const costoPar = costoUnit * cantPorPar;
+            const costoDocena = costoPar * 12;
+            fila.querySelector('.cel-costo-par').textContent = 'S/ ' + costoPar.toFixed(2);
+            fila.querySelector('.cel-costo-docena').textContent = 'S/ ' + costoDocena.toFixed(2);
+            materiales += costoPar;
         });
         const manoObra = parseFloat(document.querySelector('input[name="costoManoObraPorPar"]').value || '0');
         const otros = parseFloat(document.querySelector('input[name="otrosGastosPorPar"]').value || '0');
         const total = materiales + manoObra + otros;
-        document.getElementById('totalCostoPar').textContent = 'S/ ' + total.toFixed(2);
+        document.getElementById('totalCostoPar').textContent = 'S/ ' + total.toFixed(2) + ' / par';
+        const totalDocena = document.getElementById('totalCostoDocena');
+        if (totalDocena) totalDocena.textContent = 'S/ ' + (total * 12).toFixed(2) + ' / docena';
         document.getElementById('desgloseCostoPar').textContent =
-            'Materiales: S/ ' + materiales.toFixed(2) + ' · Mano de obra: S/ ' + manoObra.toFixed(2) + ' · Otros: S/ ' + otros.toFixed(2);
+            'Materiales: S/ ' + materiales.toFixed(2) + ' / par · Mano de obra: S/ ' + manoObra.toFixed(2) + ' · Otros: S/ ' + otros.toFixed(2);
     }
 
     function agregarFilaFicha() {
@@ -835,6 +853,7 @@
         nueva.querySelector('.inp-cant-ficha').value = 1;
         nueva.querySelector('.sel-base-ficha').value = 'PAR';
         nueva.querySelector('.cel-costo-par').textContent = 'S/ 0.00';
+        nueva.querySelector('.cel-costo-docena').textContent = 'S/ 0.00';
         tbody.appendChild(nueva);
     }
 

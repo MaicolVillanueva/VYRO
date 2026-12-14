@@ -52,12 +52,18 @@ public class TrabajadorService {
         return modeloRepo.findByEstadoTrueOrderByNombreAsc();
     }
 
+    @Transactional(readOnly = true)
     public List<Trabajador> listarTodos() {
-        return trabajadorRepo.findAllByOrderByEstadoDescApellidosAscNombresAsc();
+        List<Trabajador> trabajadores = trabajadorRepo.findAllByOrderByEstadoDescApellidosAscNombresAsc();
+        trabajadores.forEach(t -> t.getTarifas().size());
+        return trabajadores;
     }
 
+    @Transactional(readOnly = true)
     public List<Trabajador> listarActivos() {
-        return trabajadorRepo.findByEstadoTrueOrderByApellidosAscNombresAsc();
+        List<Trabajador> trabajadores = trabajadorRepo.findByEstadoTrueOrderByApellidosAscNombresAsc();
+        trabajadores.forEach(t -> t.getTarifas().size());
+        return trabajadores;
     }
 
     public Optional<Trabajador> buscarPorId(Integer id) {

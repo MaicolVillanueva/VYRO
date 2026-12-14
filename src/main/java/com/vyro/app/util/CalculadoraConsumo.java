@@ -69,13 +69,13 @@ public final class CalculadoraConsumo {
                 || cantidadOriginal.compareTo(BigDecimal.ZERO) <= 0) {
             return 0;
         }
-        BigDecimal divisor = BASE_DOCENA.equals(normalizarBase(base))
-                ? cantidadOriginal.divide(PARES_POR_DOCENA, ESCALA_CANTIDAD, RoundingMode.HALF_UP)
-                : cantidadOriginal;
-        if (divisor.compareTo(BigDecimal.ZERO) <= 0) {
-            return 0;
+        if (BASE_DOCENA.equals(normalizarBase(base))) {
+            // stock / (cantidadOriginal / 12) = stock * 12 / cantidadOriginal.
+            // Se evita redondear primero el consumo por par.
+            return stock.multiply(PARES_POR_DOCENA)
+                    .divide(cantidadOriginal, 0, RoundingMode.FLOOR).intValue();
         }
-        return stock.divide(divisor, 0, RoundingMode.FLOOR).intValue();
+        return stock.divide(cantidadOriginal, 0, RoundingMode.FLOOR).intValue();
     }
 
     public static int docenasCompletas(BigDecimal stock, BigDecimal cantidadOriginal, String base) {
@@ -144,8 +144,11 @@ public final class CalculadoraConsumo {
         if (costoUnitario == null) {
             return BigDecimal.ZERO;
         }
-        return porPar(cantidadOriginal, base).multiply(costoUnitario)
-                .setScale(ESCALA_COSTO, RoundingMode.HALF_UP);
+        BigDecimal costoTotal = cantidadOriginal.multiply(costoUnitario);
+        if (BASE_DOCENA.equals(normalizarBase(base))) {
+            return costoTotal.divide(PARES_POR_DOCENA, ESCALA_COSTO, RoundingMode.HALF_UP);
+        }
+        return costoTotal.setScale(ESCALA_COSTO, RoundingMode.HALF_UP);
     }
 
     public static BigDecimal costoPorDocena(BigDecimal cantidadOriginal,
@@ -154,7 +157,10 @@ public final class CalculadoraConsumo {
         if (costoUnitario == null) {
             return BigDecimal.ZERO;
         }
-        return porDocena(cantidadOriginal, base).multiply(costoUnitario)
+        BigDecimal cantidadDocena = BASE_DOCENA.equals(normalizarBase(base))
+                ? cantidadOriginal
+                : cantidadOriginal.multiply(PARES_POR_DOCENA);
+        return cantidadDocena.multiply(costoUnitario)
                 .setScale(ESCALA_COSTO, RoundingMode.HALF_UP);
     }
 }

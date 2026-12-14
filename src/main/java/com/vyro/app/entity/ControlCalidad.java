@@ -1,6 +1,7 @@
 package com.vyro.app.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -42,6 +43,7 @@ public class ControlCalidad {
     private String observacion;
 
     @OneToMany(mappedBy = "control", cascade = CascadeType.ALL)
+    @BatchSize(size = 50)
     private List<DetalleDefecto> defectos = new ArrayList<>();
 
     public BigDecimal getPorcentajeDefectos() {

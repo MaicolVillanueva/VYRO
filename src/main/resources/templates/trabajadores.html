@@ -299,9 +299,11 @@
                                 <thead>
                                 <tr>
                                     <th>Trabajador</th>
-                                    <th>Modalidad</th>
+                                    <th>Modelo</th>
                                     <th>Etapa</th>
+                                    <th>Cálculo</th>
                                     <th class="text-end">Tarifa</th>
+                                    <th>Frecuencia</th>
                                     <th>Vigencia</th>
                                     <th class="text-center">Estado</th>
                                     <th class="text-end">Acción</th>
@@ -309,20 +311,29 @@
                                 </thead>
                                 <tbody>
                                 <tr th:if="${#lists.isEmpty(tarifas)}">
-                                    <td colspan="7" class="text-center text-secondary py-4">Sin tarifas registradas todavía.</td>
+                                    <td colspan="9" class="text-center text-secondary py-4">Sin tarifas registradas todavía.</td>
                                 </tr>
                                 <tr th:each="tar : ${tarifas}"
                                     class="fila-tarifa"
                                     th:attr="data-vigente=${tar.estado}">
-                                    <td class="fw-semibold" th:text="${tar.trabajador.nombreCompleto}"></td>
+                                    <td class="fw-semibold"
+                                        th:text="${tar.trabajador != null ? tar.trabajador.nombreCompleto : 'General'}"></td>
+                                    <td class="small text-secondary"
+                                        th:text="${tar.modelo != null ? tar.modelo.nombre : 'Todos'}"></td>
+                                    <td class="small text-secondary"
+                                        th:text="${tar.etapa != null ? #strings.replace(tar.etapa.nombre, '_', ' ') : 'General / Fijo'}"></td>
                                     <td class="small">
                                         <span class="badge bg-secondary bg-opacity-25 text-light"
                                               th:text="${#strings.replace(tar.modalidad.nombre, '_', ' ')}"></span>
+                                        <span class="badge bg-info bg-opacity-25 text-info"
+                                              th:text="${'por ' + #strings.toLowerCase(tar.baseCalculo) + ' · ' + #strings.toLowerCase(tar.tipoCantidadPago)}"></span>
+                                        <span class="badge bg-dark bg-opacity-50 text-secondary"
+                                              th:text="${#strings.replace(tar.reglaFraccion, '_', ' ')}"></span>
                                     </td>
-                                    <td class="small text-secondary"
-                                        th:text="${tar.etapa != null ? #strings.replace(tar.etapa.nombre, '_', ' ') : 'General / Fijo'}"></td>
                                     <td class="text-end fw-bold text-success"
                                         th:text="${'S/ ' + #numbers.formatDecimal(tar.monto, 1, 2)}"></td>
+                                    <td class="small text-secondary"
+                                        th:text="${#strings.replace(tar.frecuenciaPago, '_', ' ')}"></td>
                                     <td class="small text-secondary">
                                         <span th:text="${#temporals.format(tar.fechaInicio, 'dd/MM/yyyy')}"></span>
                                         <span th:if="${tar.fechaFin != null}" th:text="${' → ' + #temporals.format(tar.fechaFin, 'dd/MM/yyyy')}"></span>
@@ -448,13 +459,27 @@
             </div>
             <form th:action="@{/trabajadores/tarifas}" method="post">
                 <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label small">Trabajador</label>
-                        <select name="idTrabajador" id="tarTrabajador" class="form-select form-select-sm" required>
-                            <option value="">-- Selecciona trabajador --</option>
-                            <option th:each="trb : ${trabajadoresActivos}" th:value="${trb.idTrabajador}"
-                                    th:text="${trb.nombreCompleto + ' (' + (trb.area != null ? trb.area.nombre : 'Sin área') + ')'}"></option>
-                        </select>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Trabajador</label>
+                            <select name="idTrabajador" id="tarTrabajador" class="form-select form-select-sm">
+                                <option value="">General / todos los trabajadores</option>
+                                <option th:each="trb : ${trabajadoresActivos}" th:value="${trb.idTrabajador}"
+                                        th:text="${trb.nombreCompleto + ' (' + (trb.area != null ? trb.area.nombre : 'Sin área') + ')'}"></option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Modelo (opcional)</label>
+                            <select name="idModelo" class="form-select form-select-sm">
+                                <option value="">Todos los modelos</option>
+                                <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
+                                        th:text="${mdl.codigo + ' - ' + mdl.nombre}"></option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-text mb-3">
+                        Una tarifa general aplica a cualquier trabajador/modelo. Una tarifa específica tiene prioridad.
+                        Debes elegir al menos un trabajador o un modelo.
                     </div>
 
                     <div class="row g-2 mb-3">
@@ -471,6 +496,45 @@
                                 <option value="">General / Sueldo fijo</option>
                                 <option th:each="etp : ${etapas}" th:value="${etp.idEtapa}"
                                         th:text="${#strings.replace(etp.nombre, '_', ' ')}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">La tarifa está expresada por</label>
+                            <select name="baseCalculo" class="form-select form-select-sm">
+                                <option value="PAR">Par</option>
+                                <option value="DOCENA">Docena (12 pares)</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Cantidad que se paga</label>
+                            <select name="tipoCantidadPago" class="form-select form-select-sm">
+                                <option value="TRABAJADOS">Pares trabajados</option>
+                                <option value="TERMINADOS">Pares terminados</option>
+                                <option value="APROBADOS">Pares aprobados por calidad</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small">Regla para fracciones</label>
+                            <select name="reglaFraccion" class="form-select form-select-sm">
+                                <option value="FRACCION_EXACTA">Pagar fracción exacta</option>
+                                <option value="SOLO_DOCENA_COMPLETA">Pagar solo docenas completas</option>
+                                <option value="SOLO_PAR_COMPLETO">Pagar solo pares completos</option>
+                                <option value="REDONDEAR_ARRIBA">Redondear hacia arriba</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">Frecuencia de pago</label>
+                            <select name="frecuenciaPago" class="form-select form-select-sm">
+                                <option value="SEGUN_LIQUIDACION">Según liquidación</option>
+                                <option value="SEMANAL">Semanal</option>
+                                <option value="QUINCENAL">Quincenal</option>
+                                <option value="MENSUAL">Mensual</option>
                             </select>
                         </div>
                     </div>

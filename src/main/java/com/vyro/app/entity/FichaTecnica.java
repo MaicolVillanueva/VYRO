@@ -41,6 +41,12 @@ public class FichaTecnica {
     @OneToMany(mappedBy = "ficha", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<DetalleFichaTecnica> detalles = new ArrayList<>();
 
+    /** Costo real calculado desde registros de trabajadores; no se persiste. */
+    @Transient
+    private BigDecimal costoManoObraRealPorPar;
+    @Transient
+    private boolean costoManoObraRealDisponible;
+
     public BigDecimal getCostoMaterialesPorPar() {
         return getCostoMaterialesPorPar(null);
     }
@@ -62,6 +68,45 @@ public class FichaTecnica {
     public BigDecimal getCostoManoObraPorDocena() {
         return valor(costoManoObraPorPar).multiply(CalculadoraConsumo.PARES_POR_DOCENA)
                 .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoManoObraEfectivoPorPar() {
+        return costoManoObraRealDisponible && costoManoObraRealPorPar != null
+                ? costoManoObraRealPorPar : getCostoManoObraPorPar();
+    }
+
+    public BigDecimal getCostoManoObraEfectivoPorDocena() {
+        return getCostoManoObraEfectivoPorPar().multiply(CalculadoraConsumo.PARES_POR_DOCENA)
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoFabricacionEfectivoPorPar() {
+        return getCostoMaterialesPorPar()
+                .add(getCostoManoObraEfectivoPorPar())
+                .add(valor(otrosGastosPorPar))
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getCostoFabricacionEfectivoPorDocena() {
+        return getCostoMaterialesPorDocena()
+                .add(getCostoManoObraEfectivoPorDocena())
+                .add(getOtrosGastosPorDocena())
+                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+    }
+
+    public void aplicarCostoManoObraReal(BigDecimal costoPorPar) {
+        if (costoPorPar != null && costoPorPar.compareTo(BigDecimal.ZERO) > 0) {
+            this.costoManoObraRealPorPar = costoPorPar.setScale(
+                    CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+            this.costoManoObraRealDisponible = true;
+        } else {
+            this.costoManoObraRealPorPar = null;
+            this.costoManoObraRealDisponible = false;
+        }
+    }
+
+    public boolean isCostoManoObraRealDisponible() {
+        return costoManoObraRealDisponible;
     }
 
     public BigDecimal getOtrosGastosPorDocena() {
@@ -98,6 +143,11 @@ public class FichaTecnica {
 
     public BigDecimal getUtilidadNetaPorPar() {
         return getPrecioVentaPorPar().subtract(getCostoFabricacionPorPar())
+                .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getUtilidadNetaEfectivaPorPar() {
+        return getPrecioVentaPorPar().subtract(getCostoFabricacionEfectivoPorPar())
                 .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
     }
 

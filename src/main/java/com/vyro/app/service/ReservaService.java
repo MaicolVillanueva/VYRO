@@ -214,13 +214,26 @@ public class ReservaService {
 
         Set<Integer> modelosConFicha = new HashSet<>(fichaRepo.findModelosConFichaActiva());
 
+        // Una sola consulta de reservas activas para todos los pedidos de la
+        // cola. Antes se consultaba una vez por pedido (N+1).
+        Map<Integer, Map<Integer, Integer>> reservasPorPedido = new HashMap<>();
+        for (ReservaStockProducto reserva : reservaRepo.findByEstadoOrderByIdReservaAsc(
+                ReservaStockProducto.ESTADO_ACTIVA)) {
+            if (reserva.getDetallePedido() == null || reserva.getDetallePedido().getPedido() == null) {
+                continue;
+            }
+            reservasPorPedido
+                    .computeIfAbsent(reserva.getDetallePedido().getPedido().getIdPedido(), k -> new HashMap<>())
+                    .merge(reserva.getDetallePedido().getIdDetallePedido(), reserva.getCantidad(), Integer::sum);
+        }
+
         List<Pedido> pedidos = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
                 List.of("ENTREGADO", "CANCELADO"));
 
         List<PedidoAtencion> resultado = new ArrayList<>();
         for (Pedido pedido : pedidos) {
             List<PedidoAtencion> uno = construirAtencion(pedido, stock, reservadoTotal,
-                    enProduccion, ordenesActivas, modelosConFicha);
+                    enProduccion, ordenesActivas, modelosConFicha, reservasPorPedido);
             if (!uno.isEmpty()) {
                 resultado.add(uno.get(0));
             }
@@ -267,7 +280,7 @@ public class ReservaService {
         Set<Integer> modelosConFicha = new HashSet<>(fichaRepo.findModelosConFichaActiva());
 
         List<PedidoAtencion> atenciones = construirAtencion(pedido, stock, reservadoTotal,
-                enProduccion, ordenesActivas, modelosConFicha);
+                enProduccion, ordenesActivas, modelosConFicha, null);
         if (!atenciones.isEmpty()) {
             PedidoAtencion atencion = atenciones.get(0);
             if (!Objects.equals(pedido.getEstadoAtencion(), atencion.estadoAtencion())) {
@@ -282,17 +295,22 @@ public class ReservaService {
                                                     Map<Integer, Integer> reservadoTotal,
                                                     Map<Integer, Integer> enProduccion,
                                                     Map<Integer, List<String>> ordenesActivas,
-                                                    Set<Integer> modelosConFicha) {
+                                                    Set<Integer> modelosConFicha,
+                                                    Map<Integer, Map<Integer, Integer>> reservasPorPedido) {
         if (pedido.getDetalles() == null || pedido.getDetalles().isEmpty()) {
             return List.of();
         }
 
-        Map<Integer, Integer> reservadoPorDetalle = new HashMap<>();
-        for (ReservaStockProducto reserva : reservaRepo
-                .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
-                        pedido.getIdPedido(), ReservaStockProducto.ESTADO_ACTIVA)) {
-            reservadoPorDetalle.merge(reserva.getDetallePedido().getIdDetallePedido(),
-                    reserva.getCantidad(), Integer::sum);
+        Map<Integer, Integer> reservadoPorDetalle = reservasPorPedido != null
+                ? new HashMap<>(reservasPorPedido.getOrDefault(pedido.getIdPedido(), Map.of()))
+                : new HashMap<>();
+        if (reservasPorPedido == null) {
+            for (ReservaStockProducto reserva : reservaRepo
+                    .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
+                            pedido.getIdPedido(), ReservaStockProducto.ESTADO_ACTIVA)) {
+                reservadoPorDetalle.merge(reserva.getDetallePedido().getIdDetallePedido(),
+                        reserva.getCantidad(), Integer::sum);
+            }
         }
 
         int totalPares = 0;

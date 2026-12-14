@@ -42,6 +42,10 @@
                             onclick="abrirModalTrabajo()">
                         <i class="bi bi-hammer me-1"></i> + Registrar Destajo
                     </button>
+                    <button type="button" class="btn btn-outline-success btn-sm px-3"
+                            onclick="abrirModalAvanceLote()">
+                        <i class="bi bi-box-seam me-1"></i> + Avance por Lote
+                    </button>
                     <button type="button" class="btn btn-success btn-sm px-3"
                             onclick="abrirModalLiquidar()">
                         <i class="bi bi-calculator me-1"></i> + Liquidar Periodo
@@ -386,7 +390,17 @@
                                     <td class="small text-secondary" th:text="${#temporals.format(reg.fecha, 'dd/MM/yyyy')}"></td>
                                     <td class="small fw-semibold text-white" th:text="${reg.trabajador.nombreCompleto}"></td>
                                     <td class="small">
-                                        <div th:text="${#numbers.formatDecimal(reg.cantidad, 1, 2) + ' × ' + #strings.replace(reg.unidadCalculo, '_', ' ') + ' (S/ ' + #numbers.formatDecimal(reg.tarifa.monto, 1, 2) + ')'}"></div>
+                                        <div th:text="${#numbers.formatDecimal(reg.cantidad, 1, 2) + ' × ' + #strings.replace(reg.unidadCalculo, '_', ' ') + ' (S/ ' + #numbers.formatDecimal(reg.tarifaMonto, 1, 2) + ')'}"></div>
+                                        <div class="text-secondary">
+                                            <span th:text="${reg.descripcionModelo}"></span>
+                                            <span th:if="${reg.idLote != null}" th:text="${' · Lote #' + reg.idLote}"></span>
+                                            <span th:if="${reg.etapa != null}" th:text="${' · ' + #strings.replace(reg.etapa.nombre, '_', ' ')}"></span>
+                                        </div>
+                                        <div class="mt-1" th:if="${!#lists.isEmpty(reg.avances)}">
+                                            <div class="text-warning small fw-semibold">Avances acumulados</div>
+                                            <div th:each="av : ${reg.avances}" class="text-secondary" style="font-size: 0.72rem;"
+                                                 th:text="${#temporals.format(av.fecha, 'dd/MM HH:mm') + ': +' + av.paresTrabajados + ' trab. / +' + av.paresTerminados + ' term. / +' + av.paresAprobados + ' aprob. · S/ ' + #numbers.formatDecimal(av.montoDelta, 1, 2)}"></div>
+                                        </div>
                                         <div class="text-secondary" th:if="${reg.observacion != null and !#strings.isEmpty(reg.observacion)}"
                                              th:text="${reg.observacion}"></div>
                                     </td>
@@ -560,6 +574,118 @@
                 <div class="modal-footer border-secondary border-opacity-25">
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
                     <button type="submit" class="btn btn-primary btn-sm px-4">Registrar Producción</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 1B: AVANCE ACUMULADO POR LOTE -->
+<div class="modal fade" id="modalAvanceLote" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="background: #16191F; border: 1px solid rgba(16,185,129,0.35); border-radius: 16px;">
+            <div class="modal-header border-secondary border-opacity-25">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-box-seam text-success me-2"></i>Registrar Avance Acumulado por Lote
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form th:action="@{/pagos-trabajadores/avance}" method="post" id="formAvanceLote">
+                <div class="modal-body">
+                    <input type="hidden" name="trabajadorId" th:value="${trabajadorFiltro}">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small">Trabajador</label>
+                            <select name="idTrabajador" id="selTrabajadorAvance" class="form-select form-select-sm" required onchange="filtrarTarifasAvance()">
+                                <option value="">-- Selecciona trabajador --</option>
+                                <option th:each="trb : ${trabajadoresActivos}" th:value="${trb.idTrabajador}"
+                                        th:text="${trb.nombreCompleto + ' (' + trb.area.nombre + ')'}"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small">Lote de producción</label>
+                            <select name="idLote" id="selLoteAvance" class="form-select form-select-sm" required>
+                                <option value="">-- Selecciona lote --</option>
+                                <option th:each="lote : ${lotesPago}" th:value="${lote.idLote}"
+                                        th:text="${lote.codigo + ' · ' + lote.sku + ' · ' + lote.modelo + ' (' + lote.cantidadProgramada + ' pares, ' + lote.estado + ')'}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small">Tarifa (opcional, se busca automáticamente)</label>
+                            <select name="idTarifa" id="selTarifaAvance" class="form-select form-select-sm">
+                                <option value="">Automática: trabajador + modelo + etapa</option>
+                                <option th:each="tar : ${tarifasActivas}" th:value="${tar.idTarifa}"
+                                        th:attr="data-trabajador=${tar.trabajador != null ? tar.trabajador.idTrabajador : ''}"
+                                        th:text="${tar.descripcionCorta}"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Modelo (opcional)</label>
+                            <select name="idModelo" class="form-select form-select-sm">
+                                <option value="">Usar el del lote</option>
+                                <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
+                                        th:text="${mdl.codigo + ' - ' + mdl.nombre}"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Etapa (opcional)</label>
+                            <select name="idEtapa" class="form-select form-select-sm">
+                                <option value="">Usar la etapa actual del lote</option>
+                                <option th:each="etp : ${etapas}" th:value="${etp.idEtapa}"
+                                        th:text="${#strings.replace(etp.nombre, '_', ' ')}"></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info bg-info bg-opacity-10 border-info border-opacity-25 py-2 small">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Ingresa el <strong>total acumulado del lote</strong>, no solo lo nuevo. El sistema resta lo ya pagado y
+                        registra únicamente la diferencia. Un avance liquidado no se puede reducir.
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small">Pares trabajados acumulados</label>
+                            <input type="number" step="1" min="0" name="paresTrabajados" class="form-control form-control-sm" value="0" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Pares terminados acumulados</label>
+                            <input type="number" step="1" min="0" name="paresTerminados" class="form-control form-control-sm" value="0" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Pares aprobados acumulados</label>
+                            <input type="number" step="1" min="0" name="paresAprobados" class="form-control form-control-sm" value="0" required>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small">Pares rechazados</label>
+                            <input type="number" step="1" min="0" name="paresRechazados" class="form-control form-control-sm" value="0" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Pares reparables</label>
+                            <input type="number" step="1" min="0" name="paresReparables" class="form-control form-control-sm" value="0" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Fecha del avance</label>
+                            <input type="date" name="fechaTrabajo" class="form-control form-control-sm" th:value="${hoy}" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small">Observación (opcional)</label>
+                        <input type="text" name="observacion" class="form-control form-control-sm" maxlength="300"
+                               placeholder="Ej. Corte y aparado del lote, segunda entrega parcial">
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm px-4">Registrar Avance</button>
                 </div>
             </form>
         </div>
@@ -789,6 +915,34 @@
         document.getElementById('inpCantidadDestajo').value = '';
         filtrarTarifas();
         new bootstrap.Modal(document.getElementById('modalTrabajo')).show();
+    }
+
+    // Avance por lote: tarifas del trabajador + tarifas generales.
+    const selTarifaAvance = document.getElementById('selTarifaAvance');
+    const todasOpcionesTarifaAvance = Array.from(selTarifaAvance.querySelectorAll('option[data-trabajador]'));
+
+    function filtrarTarifasAvance() {
+        const idTrab = document.getElementById('selTrabajadorAvance').value;
+        selTarifaAvance.innerHTML = '';
+        const automatica = document.createElement('option');
+        automatica.value = '';
+        automatica.textContent = 'Automática: trabajador + modelo + etapa';
+        selTarifaAvance.appendChild(automatica);
+        if (!idTrab) {
+            return;
+        }
+        todasOpcionesTarifaAvance
+            .filter(opt => !opt.getAttribute('data-trabajador') || opt.getAttribute('data-trabajador') === idTrab)
+            .forEach(opt => selTarifaAvance.appendChild(opt.cloneNode(true)));
+    }
+
+    function abrirModalAvanceLote() {
+        const sel = document.getElementById('selTrabajadorAvance');
+        sel.value = trabajadorFiltroActual ? String(trabajadorFiltroActual) : '';
+        filtrarTarifasAvance();
+        const form = document.getElementById('formAvanceLote');
+        form.querySelectorAll('input[type="number"]').forEach(inp => inp.value = '0');
+        new bootstrap.Modal(document.getElementById('modalAvanceLote')).show();
     }
 
     function abrirModalMovimiento() {

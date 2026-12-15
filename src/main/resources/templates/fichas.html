@@ -42,7 +42,7 @@
                 <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
                     <div class="sf-orders-search">
                         <i class="bi bi-search"></i>
-                        <input type="text" id="buscarReceta" placeholder="Buscar por modelo, código o material..." oninput="filtrarRecetas()">
+                        <input type="text" id="buscarReceta" placeholder="Buscar por modelo, código o descripción..." class="form-control form-control-sm bg-dark border-secondary text-white ps-5">
                     </div>
 
                     <button type="button" class="btn btn-success px-3 d-flex align-items-center gap-2"
@@ -164,8 +164,8 @@
                                     <div class="sf-filter-title">Costo por Par (S/)</div>
                                     <div class="row g-2">
                                         <div class="col-6">
-                                            <input type="number" id="recCostoMin" min="0" class="form-control form-control-sm" placeholder="Mín." oninput="filtrarRecetas()">
-                                        </div>
+                                        <option value="costo_desc">Mayor costo por par</option>
+                                        <option value="costo_asc">Menor costo por par</option>
                                         <div class="col-6">
                                             <input type="number" id="recCostoMax" min="0" class="form-control form-control-sm" placeholder="Máx." oninput="filtrarRecetas()">
                                         </div>
@@ -184,7 +184,7 @@
                                 <div class="card-body text-center py-5">
                                     <i class="bi bi-journal-x fs-1 text-secondary d-block mb-2"></i>
                                     <div class="fw-semibold mb-1">Aún no hay recetas registradas</div>
-                                    <div class="small text-secondary mb-3">Define qué materiales y cuánto consumo lleva cada modelo para calcular costos y producción.</div>
+                                    <div class="small text-secondary mb-3">Define qué materiales y cuánto se usa por cada par fabricado.</div>
                                     <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevaFicha">
                                         <i class="bi bi-plus-lg me-1"></i> Nueva Receta
                                     </button>
@@ -265,7 +265,7 @@
                                                 <div class="sf-metric-value fs-6 text-warning"
                                                      th:text="${'S/ ' + #numbers.formatDecimal(ft.costoMaterialesPorPar, 1, 2)}"></div>
                                                 <div class="small text-secondary"
-                                                     th:text="${'Por par / docena: S/ ' + #numbers.formatDecimal(ft.costoMaterialesPorDocena, 1, 2)}"></div>
+                                                     th:text="${'Por docena: S/ ' + #numbers.formatDecimal(ft.costoMaterialesPorDocena, 1, 2)}"></div>
                                             </div>
 
                                             <div class="text-end">
@@ -278,7 +278,7 @@
                                                 <div class="sf-metric-value fs-6 text-info"
                                                      th:text="${'S/ ' + #numbers.formatDecimal(ft.costoManoObraEfectivoPorPar, 1, 2)}"></div>
                                                 <div class="small text-secondary"
-                                                     th:text="${'Por par / docena: S/ ' + #numbers.formatDecimal(ft.costoManoObraEfectivoPorDocena, 1, 2)}"></div>
+                                                     th:text="${'Por docena: S/ ' + #numbers.formatDecimal(ft.costoManoObraEfectivoPorDocena, 1, 2)}"></div>
                                             </div>
 
                                             <div class="text-end">
@@ -286,7 +286,7 @@
                                                 <div class="sf-metric-value fs-6 text-info"
                                                      th:text="${'S/ ' + #numbers.formatDecimal(ft.otrosGastosPorPar, 1, 2)}"></div>
                                                 <div class="small text-secondary"
-                                                     th:text="${'Por par / docena: S/ ' + #numbers.formatDecimal(ft.otrosGastosPorDocena, 1, 2)}"></div>
+                                                     th:text="${'Por docena: S/ ' + #numbers.formatDecimal(ft.otrosGastosPorDocena, 1, 2)}"></div>
                                             </div>
 
                                             <div class="text-end">
@@ -294,7 +294,7 @@
                                                 <div class="sf-metric-value fs-6 text-info"
                                                      th:text="${'S/ ' + #numbers.formatDecimal(ft.costoFabricacionEfectivoPorPar, 1, 2)}"></div>
                                                 <div class="small text-secondary"
-                                                     th:text="${'Por par / docena: S/ ' + #numbers.formatDecimal(ft.costoFabricacionEfectivoPorDocena, 1, 2)}"></div>
+                                                     th:text="${'Por docena: S/ ' + #numbers.formatDecimal(ft.costoFabricacionEfectivoPorDocena, 1, 2)}"></div>
                                             </div>
 
                                             <div class="text-end">
@@ -302,7 +302,7 @@
                                                 <div class="sf-metric-value fs-6 text-secondary"
                                                      th:text="${'S/ ' + #numbers.formatDecimal(ft.precioVentaPorPar, 1, 2)}"></div>
                                                 <div class="small text-secondary"
-                                                     th:text="${'Por par / docena: S/ ' + #numbers.formatDecimal(ft.precioVentaPorDocena, 1, 2)}"></div>
+                                                     th:text="${'Por docena: S/ ' + #numbers.formatDecimal(ft.precioVentaPorDocena, 1, 2)}"></div>
                                             </div>
 
                                             <div class="text-end" style="min-width: 96px;">
@@ -311,7 +311,7 @@
                                                      th:classappend="${ft.margenBrutoEstimado > 0 ? 'text-success' : 'text-danger'}"
                                                      th:text="${'S/ ' + #numbers.formatDecimal(ft.margenBrutoEstimado, 1, 2)}"></div>
                                                 <div class="small text-secondary"
-                                                     th:text="${'Por par / docena: S/ ' + #numbers.formatDecimal(ft.margenBrutoPorDocena, 1, 2)}"></div>
+                                                     th:text="${'Por docena: S/ ' + #numbers.formatDecimal(ft.margenBrutoPorDocena, 1, 2)}"></div>
                                             </div>
 
                                             <div class="text-end" style="min-width: 96px;">
@@ -320,7 +320,7 @@
                                                      th:classappend="${ft.utilidadNetaEfectivaPorPar > 0 ? 'text-success' : 'text-danger'}"
                                                      th:text="${'S/ ' + #numbers.formatDecimal(ft.utilidadNetaEfectivaPorPar, 1, 2)}"></div>
                                                 <div class="small text-secondary"
-                                                     th:text="${'Por par / docena: S/ ' + #numbers.formatDecimal(ft.utilidadNetaEfectivaPorDocena, 1, 2)}"></div>
+                                                     th:text="${'Por docena: S/ ' + #numbers.formatDecimal(ft.utilidadNetaEfectivaPorDocena, 1, 2)}"></div>
                                             </div>
 
                                             <div class="d-flex align-items-center gap-2">
@@ -405,7 +405,7 @@
 
                     <div class="card mb-4">
                         <div class="card-header fw-semibold">
-                            <i class="bi bi-calculator text-warning me-2"></i>Ã‚Â¿Alcanzan tus materiales para fabricar un lote?
+                            <i class="bi bi-calculator text-warning me-2"></i>¿Alcanzan tus materiales para fabricar un lote?
                         </div>
                         <div class="card-body">
                             <form id="formSimulacion" th:action="@{/fichas}" method="get" class="row g-3 align-items-end">
@@ -416,7 +416,7 @@
                                         <option th:each="fa : ${fichasActivas}"
                                                 th:value="${fa.modelo.idModelo}"
                                                 th:selected="${simModeloId != null and simModeloId == fa.modelo.idModelo}"
-                                                th:text="${fa.modelo.codigo + ' - ' + fa.modelo.nombre + ' (Receta v' + fa.version + ' | S/ ' + #numbers.formatDecimal(fa.costoMaterialesPorPar, 1, 2) + '/par Ã‚Â· S/ ' + #numbers.formatDecimal(fa.costoMaterialesPorDocena, 1, 2) + '/docena)'}"></option>
+                                                th:text="${fa.modelo.codigo + ' - ' + fa.modelo.nombre + ' (Receta v' + fa.version + ' | S/ ' + #numbers.formatDecimal(fa.costoMaterialesPorPar, 1, 2) + '/ par · S/ ' + #numbers.formatDecimal(fa.costoMaterialesPorDocena, 1, 2) + '/docena)'}"></option>
                                     </select>
                                 </div>
                                 <div class="col-md-2">
@@ -457,12 +457,12 @@
                                 <div>
                                     <div class="fw-bold fs-6"
                                          th:text="${simulacion.completo ?
-                                                   'Ã‚Â¡Tienes stock completo para fabricar los ' + simulacion.paresObjetivo + ' pares!' :
+                                                    '✓ Tienes stock completo para fabricar los ' + simulacion.docenas + ' lote(s) (' + simulacion.pares + ' pares).' :
                                                    'Stock parcial: hoy puedes fabricar hasta ' + simulacion.maxParesPosibles + ' de ' + simulacion.paresObjetivo + ' pares'}"></div>
                                     <div class="small text-secondary">
                                         Modelo: <strong class="text-light" th:text="${simulacion.ficha.modelo.nombre}"></strong>
                                         <span th:if="${!simulacion.completo and simulacion.materialLimitante != null}">
-                                            Ã¢â‚¬Â¢ Material que limita: <strong class="text-warning" th:text="${simulacion.materialLimitante}"></strong>
+                                            ⚠ Material que limita: <strong class="text-warning" th:text="${simulacion.materialLimitante}"></strong>
                                         </span>
                                     </div>
                                 </div>
@@ -505,7 +505,7 @@
                                         <div class="fs-5 fw-bold text-warning"
                                              th:text="${'S/ ' + #numbers.formatDecimal(simulacion.costoMaterialesEstimado, 1, 2)}"></div>
                                         <div class="small text-secondary"
-                                             th:text="${'Receta: S/ ' + #numbers.formatDecimal(simulacion.ficha.costoMaterialesPorPar, 1, 2) + ' /par Ã‚Â· S/ ' + #numbers.formatDecimal(simulacion.ficha.costoMaterialesPorDocena, 1, 2) + ' /docena'}"></div>
+                                             th:text="${'Receta: S/ ' + #numbers.formatDecimal(simulacion.ficha.costoMaterialesPorPar, 1, 2) + ' / par · S/ ' + #numbers.formatDecimal(simulacion.ficha.costoMaterialesPorDocena, 1, 2) + ' /docena'}"></div>
                                     </div>
                                 </div>
                             </div>
@@ -525,7 +525,7 @@
                                         <div class="fs-4 fw-bold text-warning"
                                              th:text="${'S/ ' + #numbers.formatDecimal(simulacion.costoTotalEstimado, 1, 2)}"></div>
                                         <div class="small text-secondary"
-                                             th:text="${'Receta: S/ ' + #numbers.formatDecimal(simulacion.ficha.costoFabricacionEfectivoPorPar, 1, 2) + ' /par Ã‚Â· S/ ' + #numbers.formatDecimal(simulacion.ficha.costoFabricacionEfectivoPorDocena, 1, 2) + ' /docena'}"></div>
+                                             th:text="${'Receta: S/ ' + #numbers.formatDecimal(simulacion.ficha.costoFabricacionEfectivoPorPar, 1, 2) + ' / par · S/ ' + #numbers.formatDecimal(simulacion.ficha.costoFabricacionEfectivoPorDocena, 1, 2) + ' /docena'}"></div>
                                     </div>
                                 </div>
                             </div>
@@ -589,7 +589,7 @@
             <div class="modal-header border-secondary border-opacity-25">
                 <h5 class="modal-title fw-bold">
                     <i class="bi bi-journal-plus text-warning me-2"></i>
-                    <span th:text="${fichaBase != null ? 'Nueva Versión de Receta Ã¢â‚¬â€ ' + fichaBase.modelo.nombre : 'Crear Receta de Fabricación'}"></span>
+                    <span th:text="${fichaBase != null ? 'Nueva versión de receta — ' + fichaBase.modelo.nombre + ' v' + (fichaBase.version + 1) : 'Crear receta de fabricación'}"></span>
                 </h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
@@ -603,7 +603,7 @@
                                 <option value="">-- Selecciona un modelo --</option>
                                 <option th:each="mdl : ${modelos}" th:value="${mdl.idModelo}"
                                         th:selected="${fichaBase != null and fichaBase.modelo.idModelo == mdl.idModelo}"
-                                        th:text="${mdl.codigo + ' - ' + mdl.nombre + ' (S/ ' + #numbers.formatDecimal(mdl.precioVentaPorPar, 1, 2) + ' / par Ã‚Â· S/ ' + #numbers.formatDecimal(mdl.precioVentaPorDocena, 1, 2) + ' / docena)'}"></option>
+                                        th:text="${mdl.codigo + ' - ' + mdl.nombre + ' (S/ ' + #numbers.formatDecimal(mdl.precioVentaPorPar, 1, 2) + ' / par · S/ ' + #numbers.formatDecimal(mdl.precioVentaPorDocena, 1, 2) + ' / docena)'}"></option>
                             </select>
                             <div class="form-text">Si el modelo ya tenía receta, se guardará como una nueva versión y la anterior quedará en el historial.</div>
                         </div>
@@ -634,7 +634,7 @@
                             <label class="form-label small">Precio de venta actual</label>
                             <div class="form-control form-control-sm bg-dark border-secondary text-secondary d-flex align-items-center"
                                  th:if="${fichaBase != null}"
-                                 th:text=""></div>
+                                 th:text="${'S/ ' + #numbers.formatDecimal(fichaBase.modelo.precioVentaPorPar, 1, 2) + ' / par · S/ ' + #numbers.formatDecimal(fichaBase.modelo.precioVentaPorDocena, 1, 2) + ' / docena'}"></div>
                             <div class="form-text" th:unless="${fichaBase != null}">El precio se configura en Catálogo.</div>
                         </div>
                     </div>
@@ -678,7 +678,7 @@
                                     <td class="text-end fw-semibold text-warning cel-costo-par">S/ 0.00</td>
                                     <td class="text-end fw-semibold text-info cel-costo-docena">S/ 0.00</td>
                                     <td class="text-end">
-                                        <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">Ãƒâ€”</button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">&times;</button>
                                     </td>
                                 </tr>
                             </th:block>
@@ -706,7 +706,7 @@
                                 <td class="text-end fw-semibold text-warning cel-costo-par">S/ 0.00</td>
                                 <td class="text-end fw-semibold text-info cel-costo-docena">S/ 0.00</td>
                                 <td class="text-end">
-                                    <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">Ãƒâ€”</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="quitarFilaFicha(this)">&times;</button>
                                 </td>
                             </tr>
                             </tbody>
@@ -725,7 +725,7 @@
                             <div class="fs-5 fw-bold text-warning" id="totalCostoPar">S/ 0.00 / par</div>
                             <div class="small fw-semibold text-info" id="totalCostoDocena">S/ 0.00 / docena</div>
                         </div>
-                        <div class="small text-secondary" id="desgloseCostoPar">Materiales: S/ 0.00 Ã‚Â· Mano de obra: S/ 0.00 Ã‚Â· Otros: S/ 0.00</div>
+                        <div class="small text-secondary" id="desgloseCostoPar">Materiales: S/ 0.00 · Mano de obra: S/ 0.00 / par · Otros: S/ 0.00 / par</div>
                     </div>
                     <div class="d-flex gap-2">
                         <a th:if="${fichaBase != null}" th:href="@{/fichas}" class="btn btn-outline-secondary btn-sm px-3">Cancelar</a>
@@ -818,7 +818,7 @@
         if (btnTodos) seleccionarEstadoRec(btnTodos);
     }
 
-    // Modal de receta: cÃ¡lculo en vivo (registro principal por docena, par automÃ¡tico)
+    // Modal de receta: cálculo en vivo (registro principal por docena, par automático)
     function recalcularCostoReceta() {
         let materialesPar = 0;
         document.querySelectorAll('#tbodyFicha tr').forEach(fila => {
@@ -827,7 +827,7 @@
             const costoUnit = parseFloat(opc ? (opc.getAttribute('data-costo') || '0') : '0');
             const cantOriginal = parseFloat((fila.querySelector('.inp-cant-ficha') || {value:'0'}).value || '0');
             const base = (fila.querySelector('.sel-base-ficha') || {value:'PAR'}).value;
-            // La base indica cÃ³mo estÃ¡ expresada la cantidad: si es por docena,
+            // La base indica cómo está expresada la cantidad: si es por docena,
             // se divide entre 12 para obtener el consumo por par.
             const cantPorPar = base === 'DOCENA' ? cantOriginal / 12 : cantOriginal;
             const costoPar = costoUnit * cantPorPar;
@@ -856,7 +856,7 @@
         if (totalDocenaEl) totalDocenaEl.textContent = 'S/ ' + totalDocena.toFixed(2) + ' / docena';
         const desglose = document.getElementById('desgloseCostoPar');
         if (desglose) desglose.textContent =
-            'Materiales: S/ ' + (materialesPar * 12).toFixed(2) + ' / docena (S/ ' + materialesPar.toFixed(2) + ' / par) Â· Mano de obra: S/ ' + manoObraDocena.toFixed(2) + ' / docena Â· Otros: S/ ' + otrosDocena.toFixed(2) + ' / docena';
+            'Materiales: S/ ' + (materialesPar * 12).toFixed(2) + ' / docena (S/ ' + materialesPar.toFixed(2) + ' / par) · Mano de obra: S/ ' + manoObraDocena.toFixed(2) + ' / docena · Otros: S/ ' + otrosDocena.toFixed(2) + ' / docena';
     }
 
     function agregarFilaFicha() {

@@ -73,21 +73,41 @@ public class FichaTecnicaController {
     @PostMapping("/guardar")
     public String guardarFicha(@RequestParam Integer idModelo,
                                @RequestParam(required = false) String observacion,
-                               @RequestParam(defaultValue = "0") BigDecimal costoManoObraPorPar,
-                               @RequestParam(defaultValue = "0") BigDecimal otrosGastosPorPar,
+                               @RequestParam(required = false) BigDecimal costoManoObraPorDocena,
+                               @RequestParam(required = false) BigDecimal otrosGastosPorDocena,
+                               @RequestParam(required = false) BigDecimal costoManoObraPorPar,
+                               @RequestParam(required = false) BigDecimal otrosGastosPorPar,
                                @RequestParam("materialIds") List<Integer> materialIds,
                                @RequestParam("cantidadesOriginales") List<BigDecimal> cantidadesOriginales,
                                @RequestParam(value = "basesConsumo", required = false) List<String> basesConsumo,
                                RedirectAttributes ra) {
         try {
+            // Regla: registro principal por docena; por par se calcula/valida para compatibilidad.
+            BigDecimal manoObraPar = resolverCostoPorPar(costoManoObraPorDocena, costoManoObraPorPar, "mano de obra");
+            BigDecimal otrosPar = resolverCostoPorPar(otrosGastosPorDocena, otrosGastosPorPar, "otros gastos");
             fichaService.guardarNuevaVersion(idModelo, observacion,
-                    costoManoObraPorPar, otrosGastosPorPar,
+                    manoObraPar, otrosPar,
                     materialIds, cantidadesOriginales, basesConsumo);
             ra.addFlashAttribute("exito", "Ficha técnica guardada y activada correctamente.");
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("error", e.getMessage());
         }
         return "redirect:/fichas";
+    }
+
+    private BigDecimal resolverCostoPorPar(BigDecimal porDocena, BigDecimal porPar, String campo) {
+        BigDecimal docena = porDocena != null ? porDocena : BigDecimal.ZERO;
+        BigDecimal par = porPar != null ? porPar : BigDecimal.ZERO;
+        if (porDocena != null && porPar != null && porDocena.compareTo(BigDecimal.ZERO) > 0 && porPar.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal esperado = docena.divide(new BigDecimal("12"), 8, java.math.RoundingMode.HALF_UP);
+            if (esperado.subtract(par).abs().compareTo(new BigDecimal("0.01")) > 0) {
+                throw new IllegalArgumentException("El costo de " + campo + " por par no coincide con el valor por docena.");
+            }
+        }
+        if (porDocena != null) {
+            return docena.divide(new BigDecimal("12"), 8, java.math.RoundingMode.HALF_UP);
+        }
+        return par;
     }
 
 }

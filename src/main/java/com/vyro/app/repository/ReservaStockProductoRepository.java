@@ -26,6 +26,12 @@ public interface ReservaStockProductoRepository extends JpaRepository<ReservaSto
            "where r.variante.idVariante = :idVariante and r.estado = 'ACTIVA'")
     Integer sumCantidadActivaPorVariante(@Param("idVariante") Integer idVariante);
 
+    @Query("select coalesce(sum(r.cantidad), 0) from ReservaStockProducto r " +
+           "where r.variante.idVariante = :idVariante and r.estado = 'ACTIVA' " +
+           "and (:idPedido is null or r.detallePedido.pedido.idPedido <> :idPedido)")
+    Integer sumCantidadActivaPorVarianteExcluyendoPedido(@Param("idVariante") Integer idVariante,
+                                                         @Param("idPedido") Integer idPedido);
+
     @Query("select r.variante.idVariante, coalesce(sum(r.cantidad), 0) from ReservaStockProducto r " +
            "where r.estado = 'ACTIVA' group by r.variante.idVariante")
     List<Object[]> sumCantidadActivaAgrupadaPorVariante();

@@ -399,7 +399,7 @@
                                         <div class="mt-1" th:if="${!#lists.isEmpty(reg.avances)}">
                                             <div class="text-warning small fw-semibold">Avances acumulados</div>
                                             <div th:each="av : ${reg.avances}" class="text-secondary" style="font-size: 0.72rem;"
-                                                 th:text="${#temporals.format(av.fecha, 'dd/MM HH:mm') + ': +' + av.paresTrabajados + ' trab. / +' + av.paresTerminados + ' term. / +' + av.paresAprobados + ' aprob. · S/ ' + #numbers.formatDecimal(av.montoDelta, 1, 2)}"></div>
+                                                 th:text="${#temporals.format(av.fecha, 'dd/MM HH:mm') + ': +' + av.paresTrabajados + ' trab. / +' + av.paresTerminados + ' term. / +' + av.paresAprobados + ' aprob. · S/ ' + #numbers.formatDecimal(av.montoDelta, 1, 2) + ' · tarifa S/ ' + #numbers.formatDecimal(av.tarifaMonto, 1, 2) + ' / ' + #strings.replace(av.baseCalculo, '_', ' ')}"></div>
                                         </div>
                                         <div class="text-secondary" th:if="${reg.observacion != null and !#strings.isEmpty(reg.observacion)}"
                                              th:text="${reg.observacion}"></div>

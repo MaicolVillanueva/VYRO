@@ -11,8 +11,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 @Service
 public class VentaService {
@@ -171,6 +174,15 @@ public class VentaService {
             if ("CANCELADO".equals(pedido.getEstado())) {
                 throw new IllegalArgumentException("No se puede vender un pedido cancelado.");
             }
+            if ("ENTREGADO".equals(pedido.getEstado())
+                    || ReservaService.ATENCION_ENTREGADO.equals(pedido.getEstadoAtencion())) {
+                throw new IllegalArgumentException("El pedido ya fue entregado.");
+            }
+            if (pedido.getCliente() != null
+                    && !pedido.getCliente().getIdCliente().equals(idCliente)) {
+                throw new IllegalArgumentException(
+                        "La venta de un pedido debe registrarse para el mismo cliente del pedido.");
+            }
         }
 
         Venta venta = new Venta();
@@ -219,6 +231,66 @@ public class VentaService {
                     ? String.valueOf(variante.getModelo().getIdModelo())
                     : String.valueOf(variante.getIdVariante());
             lineas.add(new PrecioVentaCalculator.LineaPrecio(referencia, cantidad, precioOriginal, base));
+        }
+
+        Map<Integer, Integer> cantidadesPorVariante = new HashMap<>();
+        for (DetalleVenta det : detalles) {
+            cantidadesPorVariante.merge(det.getVariante().getIdVariante(), det.getCantidad(), Integer::sum);
+        }
+
+        if (pedido != null) {
+            Map<Integer, Integer> cantidadesPedido = new HashMap<>();
+            for (DetallePedido det : pedido.getDetalles()) {
+                cantidadesPedido.merge(det.getVariante().getIdVariante(), det.getCantidad(), Integer::sum);
+            }
+            if (!cantidadesPedido.equals(cantidadesPorVariante)) {
+                throw new IllegalArgumentException(
+                        "La venta vinculada debe incluir exactamente los productos y cantidades del pedido. "
+                        + "Las entregas parciales no están soportadas.");
+            }
+            if (!reservaService.pedidoCubierto(pedido.getIdPedido())) {
+                throw new IllegalArgumentException(
+                        "El pedido no está completamente reservado. No se puede registrar la venta vinculada "
+                        + "hasta completar la reserva; las entregas parciales no están soportadas.");
+            }
+        }
+
+        // Bloquea las filas de inventario en orden de variante para que dos
+        // ventas concurrentes del mismo SKU no puedan sobrevender.
+        Map<Integer, InventarioProducto> inventarios = new TreeMap<>();
+        for (Integer idVariante : cantidadesPorVariante.keySet()) {
+            InventarioProducto inv = inventarioRepo.findByVarianteIdVarianteForUpdate(idVariante)
+                    .orElseThrow(() -> new IllegalArgumentException("Sin inventario para la variante " + idVariante));
+            inventarios.put(idVariante, inv);
+        }
+
+        for (Map.Entry<Integer, Integer> linea : cantidadesPorVariante.entrySet()) {
+            Integer idVariante = linea.getKey();
+            int solicitado = linea.getValue();
+            InventarioProducto inv = inventarios.get(idVariante);
+            int stock = inv.getStockActual();
+            if (stock < solicitado) {
+                throw new IllegalArgumentException(
+                        "Stock insuficiente para " + inv.getVariante().getCodigoSku()
+                        + " (Disponible: " + stock + ", Solicitado: " + solicitado + ").");
+            }
+            if (pedido == null) {
+                int reservado = reservaService.reservadoActivoDeOtros(idVariante, null);
+                int disponible = Math.max(stock - reservado, 0);
+                if (solicitado > disponible) {
+                    throw new IllegalArgumentException(
+                            "Stock insuficiente para " + inv.getVariante().getCodigoSku()
+                            + " (Disponible libre: " + disponible + ", reservado para pedidos: " + reservado
+                            + ", Solicitado: " + solicitado + ").");
+                }
+            }
+        }
+
+        // Vuelve a validar la cobertura dentro de la misma transacción y con
+        // las filas de inventario bloqueadas.
+        if (pedido != null && !reservaService.pedidoCubierto(pedido.getIdPedido())) {
+            throw new IllegalArgumentException(
+                    "Las reservas del pedido cambiaron durante la venta. Vuelve a intentarlo.");
         }
 
         List<BigDecimal> subtotales = PrecioVentaCalculator.distribuirSubtotales(lineas);
@@ -275,17 +347,10 @@ public class VentaService {
         // Guardar venta primero para obtener idVenta
         venta = ventaRepo.save(venta);
 
-        // Descontar stock y registrar historial dentro de la misma transacción
-        for (DetalleVenta det : venta.getDetalles()) {
-            InventarioProducto inv = inventarioRepo.findByVarianteIdVariante(det.getVariante().getIdVariante())
-                    .orElseThrow(() -> new IllegalArgumentException("Sin inventario para " + det.getVariante().getCodigoSku()));
-
-            if (inv.getStockActual() < det.getCantidad()) {
-                throw new IllegalArgumentException(
-                        "Stock insuficiente para " + det.getVariante().getCodigoSku()
-                        + " (Disponible: " + inv.getStockActual() + ", Solicitado: " + det.getCantidad() + ")."
-                );
-            }
+        // Descontar stock y registrar historial dentro de la misma transacción.
+        // Las filas ya fueron bloqueadas y validadas antes de guardar la venta.
+        for (DetalleVenta det : detalles) {
+            InventarioProducto inv = inventarios.get(det.getVariante().getIdVariante());
 
             int stockAnterior = inv.getStockActual();
             int stockNuevo = stockAnterior - det.getCantidad();

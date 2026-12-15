@@ -45,6 +45,23 @@ public class AvanceTrabajo {
     @Column(name = "monto_delta", nullable = false, precision = 18, scale = 2)
     private BigDecimal montoDelta = BigDecimal.ZERO;
 
+    /** Snapshot de la tarifa utilizada en este avance, aunque luego cambie. */
+    @ManyToOne
+    @JoinColumn(name = "id_tarifa")
+    private TarifaTrabajador tarifa;
+
+    @Column(name = "tarifa_monto", nullable = false, precision = 18, scale = 2)
+    private BigDecimal tarifaMonto = BigDecimal.ZERO;
+
+    @Column(name = "base_calculo", nullable = false, length = 10)
+    private String baseCalculo = "PAR";
+
+    @Column(name = "tipo_cantidad_pago", nullable = false, length = 20)
+    private String tipoCantidadPago = "TRABAJADOS";
+
+    @Column(name = "regla_fraccion", nullable = false, length = 30)
+    private String reglaFraccion = "FRACCION_EXACTA";
+
     @Column(length = 300)
     private String observacion;
 
@@ -67,6 +84,16 @@ public class AvanceTrabajo {
     public void setCantidadPago(BigDecimal cantidadPago) { this.cantidadPago = cantidadPago; }
     public BigDecimal getMontoDelta() { return montoDelta; }
     public void setMontoDelta(BigDecimal montoDelta) { this.montoDelta = montoDelta; }
+    public TarifaTrabajador getTarifa() { return tarifa; }
+    public void setTarifa(TarifaTrabajador tarifa) { this.tarifa = tarifa; }
+    public BigDecimal getTarifaMonto() { return tarifaMonto; }
+    public void setTarifaMonto(BigDecimal tarifaMonto) { this.tarifaMonto = tarifaMonto; }
+    public String getBaseCalculo() { return baseCalculo; }
+    public void setBaseCalculo(String baseCalculo) { this.baseCalculo = baseCalculo; }
+    public String getTipoCantidadPago() { return tipoCantidadPago; }
+    public void setTipoCantidadPago(String tipoCantidadPago) { this.tipoCantidadPago = tipoCantidadPago; }
+    public String getReglaFraccion() { return reglaFraccion; }
+    public void setReglaFraccion(String reglaFraccion) { this.reglaFraccion = reglaFraccion; }
     public String getObservacion() { return observacion; }
     public void setObservacion(String observacion) { this.observacion = observacion; }
 }

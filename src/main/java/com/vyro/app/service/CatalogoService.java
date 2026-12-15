@@ -24,6 +24,7 @@ public class CatalogoService {
     private final InventarioProductoRepository inventarioRepo;
     private final MovimientoProductoRepository movimientoRepo;
     private final UsuarioRepository usuarioRepo;
+    private final ReservaService reservaService;
 
     public CatalogoService(ModeloRepository modeloRepo,
                            TallaRepository tallaRepo,
@@ -31,7 +32,8 @@ public class CatalogoService {
                            ProductoVarianteRepository varianteRepo,
                            InventarioProductoRepository inventarioRepo,
                            MovimientoProductoRepository movimientoRepo,
-                           UsuarioRepository usuarioRepo) {
+                           UsuarioRepository usuarioRepo,
+                           ReservaService reservaService) {
         this.modeloRepo = modeloRepo;
         this.tallaRepo = tallaRepo;
         this.colorRepo = colorRepo;
@@ -39,6 +41,7 @@ public class CatalogoService {
         this.inventarioRepo = inventarioRepo;
         this.movimientoRepo = movimientoRepo;
         this.usuarioRepo = usuarioRepo;
+        this.reservaService = reservaService;
     }
 
     public List<Modelo> listarModelosActivos() {
@@ -438,7 +441,7 @@ public class CatalogoService {
             throw new IllegalArgumentException("La cantidad debe ser mayor a cero.");
         }
 
-        InventarioProducto inv = inventarioRepo.findByVarianteIdVariante(idVariante)
+        InventarioProducto inv = inventarioRepo.findByVarianteIdVarianteForUpdate(idVariante)
                 .orElseThrow(() -> new IllegalArgumentException("Inventario no encontrado para esa zapatilla."));
 
         Usuario usuario = usuarioRepo.findByNombreUsuarioOrCorreo(nombreUsuario, nombreUsuario)
@@ -450,6 +453,15 @@ public class CatalogoService {
         if ("SALIDA_AJUSTE".equals(tipoMovimiento) || "SALIDA_ENTREGA_PEDIDO".equals(tipoMovimiento)) {
             if (stockAnterior < cantidad) {
                 throw new IllegalArgumentException("Stock insuficiente. Disponible actual: " + stockAnterior + " pares.");
+            }
+            if ("SALIDA_AJUSTE".equals(tipoMovimiento)) {
+                int reservado = reservaService.reservadoActivoDeOtros(idVariante, null);
+                int disponible = Math.max(stockAnterior - reservado, 0);
+                if (cantidad > disponible) {
+                    throw new IllegalArgumentException(
+                            "No se puede retirar stock reservado. Disponible libre: " + disponible
+                            + " pares; reservados para pedidos: " + reservado + " pares.");
+                }
             }
             stockNuevo = stockAnterior - cantidad;
         } else if ("ENTRADA_PRODUCCION".equals(tipoMovimiento) || "ENTRADA_AJUSTE".equals(tipoMovimiento)) {
@@ -472,6 +484,12 @@ public class CatalogoService {
         mov.setMotivo(motivo != null && !motivo.isBlank() ? motivo.trim() : "Movimiento manual");
         mov.setTipoReference("MANUAL");
         movimientoRepo.save(mov);
+
+        // Al ingresar stock se re-evalúan las reservas pendientes para que los
+        // pedidos que estaban esperando producción queden cubiertos.
+        if ("ENTRADA_PRODUCCION".equals(tipoMovimiento) || "ENTRADA_AJUSTE".equals(tipoMovimiento)) {
+            reservaService.renovarReservasPendientes();
+        }
     }
 
     private int calcularOrdenTalla(String nombre) {

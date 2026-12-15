@@ -490,6 +490,226 @@ class Mejora10InventarioReservasTest extends IntegracionBaseTest {
         assertThat(simulacion.paresObjetivo()).isEqualTo(12);
     }
 
+    @Test
+    @DisplayName("10.17 La producción de un pedido no se descuenta de la cola de otro pedido del mismo SKU")
+    void produccionNoSeMezclaEntrePedidosDelMismoSku() {
+        Usuario usuario = crearUsuario();
+        Cliente clienteUno = crearCliente("PED-017A");
+        Cliente clienteDos = crearCliente("PED-017B");
+        Modelo modelo = crearModelo("COLA-AISLADA");
+        Talla talla = crearTalla("30", 17);
+        Color color = crearColor("Celeste");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-017");
+        crearInventarioProducto(variante, 0);
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        Material material = crearMaterial(unidad, "MAT-PED-017", "10");
+        crearInventarioMaterial(material, "100");
+        crearFicha(modelo, material, "0.5", "2", "1");
+
+        Pedido primero = crearPedido(clienteUno, usuario, variante, 5);
+        Pedido segundo = crearPedido(clienteDos, usuario, variante, 5);
+        produccionService.crearOrdenDesdePedido(primero.getIdPedido(), null, usuario.getNombreUsuario());
+
+        ReservaService.PedidoAtencion atencionPrimero = atencionDe(primero);
+        ReservaService.PedidoAtencion atencionSegundo = atencionDe(segundo);
+        assertThat(atencionPrimero.totalEnProduccion()).isEqualTo(5);
+        assertThat(atencionSegundo.totalEnProduccion()).isZero();
+        assertThat(atencionSegundo.estadoAtencion()).isEqualTo(ReservaService.ATENCION_PENDIENTE);
+    }
+
+    @Test
+    @DisplayName("10.18 Una venta independiente no puede consumir stock reservado para un pedido")
+    void ventaIndependienteNoConsumeStockReservado() {
+        Usuario usuario = crearUsuario();
+        Cliente cliente = crearCliente("PED-018");
+        Modelo modelo = crearModelo("VENTA-RESERVADA");
+        Talla talla = crearTalla("29", 18);
+        Color color = crearColor("Plateado");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-018");
+        crearInventarioProducto(variante, 10);
+        crearPedido(cliente, usuario, variante, 8);
+
+        assertThatThrownBy(() -> registrarVenta(usuario, cliente, null, variante, 3))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Disponible libre");
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isEqualTo(10);
+        assertThat(ventaRepo.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("10.19 Una venta independiente con stock libre descuenta solo la disponibilidad real")
+    void ventaIndependienteConStockLibreDescuentaDisponibilidad() {
+        Usuario usuario = crearUsuario();
+        Cliente cliente = crearCliente("PED-019");
+        Modelo modelo = crearModelo("VENTA-LIBRE");
+        Talla talla = crearTalla("28", 19);
+        Color color = crearColor("Blanco");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-019");
+        crearInventarioProducto(variante, 10);
+        Pedido pedido = crearPedido(cliente, usuario, variante, 8);
+
+        registrarVenta(usuario, cliente, null, variante, 2);
+
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isEqualTo(8);
+        assertThat(ventaRepo.findAll()).hasSize(1);
+        assertThat(reservaService.reservadoActivoDetalle(
+                pedido.getDetalles().get(0).getIdDetallePedido())).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("10.20 La entrega sin reservas completas se bloquea")
+    void entregaSinReservaCompletaSeBloquea() {
+        Usuario usuario = crearUsuario();
+        Cliente cliente = crearCliente("PED-020");
+        Modelo modelo = crearModelo("ENTREGA-BLOQUEADA");
+        Talla talla = crearTalla("27", 20);
+        Color color = crearColor("Gris");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-020");
+        crearInventarioProducto(variante, 4);
+        Pedido pedido = crearPedido(cliente, usuario, variante, 10);
+
+        assertThatThrownBy(() -> pedidoService.entregarPedido(pedido.getIdPedido(), usuario.getNombreUsuario()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no está cubierto por reservas");
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isEqualTo(4);
+        assertThat(pedidoRepo.findById(pedido.getIdPedido()).orElseThrow().getEstado())
+                .isNotEqualTo("ENTREGADO");
+        assertThat(reservaService.reservadoActivoDetalle(
+                pedido.getDetalles().get(0).getIdDetallePedido())).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("10.21 El ingreso de stock por catálogo renueva la reserva y permite entregar")
+    void ingresoStockPorCatalogoRenuevaReserva() {
+        Usuario usuario = crearUsuario();
+        Cliente cliente = crearCliente("PED-021");
+        Modelo modelo = crearModelo("RENOVAR-CATALOGO");
+        Talla talla = crearTalla("26", 21);
+        Color color = crearColor("Amarillo");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-021");
+        crearInventarioProducto(variante, 4);
+        Pedido pedido = crearPedido(cliente, usuario, variante, 10);
+
+        catalogoService.registrarMovimiento(variante.getIdVariante(), "ENTRADA_AJUSTE", 6,
+                "Ingreso de producción", usuario.getNombreUsuario());
+
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isEqualTo(10);
+        assertThat(reservaService.reservadoActivoDetalle(
+                pedido.getDetalles().get(0).getIdDetallePedido())).isEqualTo(10);
+
+        pedidoService.entregarPedido(pedido.getIdPedido(), usuario.getNombreUsuario());
+
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isZero();
+        assertThat(pedidoRepo.findById(pedido.getIdPedido()).orElseThrow().getEstado())
+                .isEqualTo("ENTREGADO");
+        assertThat(reservaService.reservadoActivoDetalle(
+                pedido.getDetalles().get(0).getIdDetallePedido())).isZero();
+        assertThat(movimientoProductoRepo.findAll()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("10.22 La venta vinculada parcial se rechaza aunque haya reserva")
+    void ventaVinculadaParcialSeRechaza() {
+        Usuario usuario = crearUsuario();
+        Cliente cliente = crearCliente("PED-022");
+        Modelo modelo = crearModelo("VENTA-PARCIAL");
+        Talla talla = crearTalla("25", 22);
+        Color color = crearColor("Rosado");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-022");
+        crearInventarioProducto(variante, 12);
+        Pedido pedido = crearPedido(cliente, usuario, variante, 12);
+
+        assertThatThrownBy(() -> registrarVenta(usuario, cliente, pedido, variante, 6))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("exactamente");
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isEqualTo(12);
+        assertThat(ventaRepo.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("10.23 La venta vinculada exacta consume la reserva y entrega el pedido")
+    void ventaVinculadaExactaConsumeReserva() {
+        Usuario usuario = crearUsuario();
+        Cliente cliente = crearCliente("PED-023");
+        Modelo modelo = crearModelo("VENTA-EXACTA");
+        Talla talla = crearTalla("24", 23);
+        Color color = crearColor("Turquesa");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-023");
+        crearInventarioProducto(variante, 12);
+        Pedido pedido = crearPedido(cliente, usuario, variante, 12);
+
+        registrarVenta(usuario, cliente, pedido, variante, 12);
+
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isZero();
+        assertThat(pedidoRepo.findById(pedido.getIdPedido()).orElseThrow().getEstado())
+                .isEqualTo("ENTREGADO");
+        assertThat(reservaService.reservadoActivoDetalle(
+                pedido.getDetalles().get(0).getIdDetallePedido())).isZero();
+        assertThat(ventaRepo.findAll()).hasSize(1);
+        assertThat(ventaRepo.findAll().get(0).getPedido().getIdPedido()).isEqualTo(pedido.getIdPedido());
+    }
+
+    @Test
+    @DisplayName("10.24 La venta vinculada sin reserva completa se rechaza")
+    void ventaVinculadaSinReservaCompletaSeRechaza() {
+        Usuario usuario = crearUsuario();
+        Cliente cliente = crearCliente("PED-024");
+        Modelo modelo = crearModelo("VENTA-SIN-RESERVA");
+        Talla talla = crearTalla("23", 24);
+        Color color = crearColor("Coral");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-PED-024");
+        crearInventarioProducto(variante, 4);
+        Pedido pedido = crearPedido(cliente, usuario, variante, 10);
+
+        assertThatThrownBy(() -> registrarVenta(usuario, cliente, pedido, variante, 10))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no está completamente reservado");
+        assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
+                .orElseThrow().getStockActual()).isEqualTo(4);
+        assertThat(ventaRepo.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("10.25 La simulación escala correctamente 1, 2 y 3 docenas")
+    void simulacionEscalaUnoDosTresDocenas() {
+        Modelo modelo = crearModelo("RECETA-ESCALA");
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        Material material = crearMaterial(unidad, "MAT-RECETA-ESCALA", "10");
+        crearInventarioMaterial(material, "1000");
+        crearFicha(modelo, material, "2", "0", "0", "DOCENA");
+
+        FichaTecnicaService.ResultadoSimulacion una = fichaService.simularProduccion(
+                modelo.getIdModelo(), BigDecimal.ONE, "DOCENA");
+        FichaTecnicaService.ResultadoSimulacion dos = fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("2"), "DOCENA");
+        FichaTecnicaService.ResultadoSimulacion tres = fichaService.simularProduccion(
+                modelo.getIdModelo(), new BigDecimal("3"), "DOCENA");
+
+        assertThat(una.paresObjetivo()).isEqualTo(12);
+        assertThat(dos.paresObjetivo()).isEqualTo(24);
+        assertThat(tres.paresObjetivo()).isEqualTo(36);
+        assertThat(una.costoMaterialesEstimado()).isEqualByComparingTo("20.00");
+        assertThat(dos.costoMaterialesEstimado()).isEqualByComparingTo("40.00");
+        assertThat(tres.costoMaterialesEstimado()).isEqualByComparingTo("60.00");
+        assertThat(tres.lineas().get(0).costoPorDocena()).isEqualByComparingTo("20.00");
+    }
+
+    private void registrarVenta(Usuario usuario, Cliente cliente, Pedido pedido,
+                                ProductoVariante variante, int cantidad) {
+        ventaService.registrarVenta(
+                cliente.getIdCliente(), pedido != null ? pedido.getIdPedido() : null,
+                "CONTADO", null, "EFECTIVO", BigDecimal.ZERO, null, false,
+                List.of(variante.getIdVariante()), List.of(cantidad),
+                List.of(new BigDecimal("20")), List.of("PAR"), usuario.getNombreUsuario());
+    }
+
     private Pedido crearPedido(Cliente cliente, Usuario usuario, ProductoVariante variante, int cantidad) {
         pedidoService.crearPedido(
                 cliente.getIdCliente(), LocalDate.now().plusDays(5), null,

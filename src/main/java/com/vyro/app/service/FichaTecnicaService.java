@@ -381,10 +381,14 @@ public class FichaTecnicaService {
         if (ficha == null) return;
         if (ficha.getModelo() != null) {
             ficha.getModelo().getNombre();
-            PagoTrabajadorService.CostoManoObraModelo real =
-                    pagoTrabajadorService.calcularCostoManoObraModelo(ficha.getModelo().getIdModelo());
-            if (real.real()) {
-                ficha.aplicarCostoManoObraReal(real.costoPorPar());
+            // Las versiones anteriores conservan su snapshot. Solo la ficha
+            // activa refleja la mano de obra real actual del modelo.
+            if (Boolean.TRUE.equals(ficha.getEstado())) {
+                PagoTrabajadorService.CostoManoObraModelo real =
+                        pagoTrabajadorService.calcularCostoManoObraModelo(ficha.getModelo().getIdModelo());
+                if (real.real()) {
+                    ficha.aplicarCostoManoObraReal(real.costoPorPar());
+                }
             }
         }
         ficha.getDetalles().forEach(det -> {

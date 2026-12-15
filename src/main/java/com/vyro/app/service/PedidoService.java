@@ -200,6 +200,11 @@ public class PedidoService {
         if (pedido.getDetalles() == null || pedido.getDetalles().isEmpty()) {
             throw new IllegalArgumentException("El pedido no tiene productos para entregar.");
         }
+        if (!reservaService.pedidoCubierto(idPedido)) {
+            throw new IllegalArgumentException(
+                    "El pedido no está cubierto por reservas de stock. No se puede entregar hasta completar la reserva; "
+                    + "las entregas parciales no están soportadas.");
+        }
 
         for (DetallePedido detalle : pedido.getDetalles()) {
             catalogoService.registrarMovimiento(

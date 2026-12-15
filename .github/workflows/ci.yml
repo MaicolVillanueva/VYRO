@@ -31,7 +31,7 @@ jobs:
           ./mvnw -B -ntp clean test
 
   migraciones-postgresql:
-    name: Migraciones reales en PostgreSQL 18
+    name: Migraciones y flujo real en PostgreSQL 18
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -93,7 +93,7 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -ntp -DskipTests package
 
-      - name: Aplicar V1-V3 y validar mapeo JPA
+      - name: Aplicar V1-V6 y validar mapeo JPA
         run: |
           set -euo pipefail
           nohup java -jar target/vyro-*.jar > app.log 2>&1 &
@@ -123,13 +123,24 @@ jobs:
           psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT version FROM flyway_schema_history ORDER BY installed_rank"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
-            "SELECT count(*) FROM flyway_schema_history WHERE version IN ('1','2','3')")" = "3"
+            "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6')")" = "6"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT data_type || '(' || numeric_precision || ',' || numeric_scale || ')' FROM information_schema.columns WHERE table_name='consumo_material_lote' AND column_name='cantidad_real'")" = "numeric(18,8)"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT count(*) FROM information_schema.columns WHERE table_name='movimiento_material' AND column_name IN ('costo_estimado','origen_datos')")" = "2"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT count(*) FROM information_schema.columns WHERE table_name='consumo_material_lote' AND column_name IN ('confirmado_manual','origen_datos')")" = "2"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT count(*) FROM information_schema.columns WHERE table_name='registro_trabajo_avance' AND column_name IN ('id_tarifa','tarifa_monto','base_calculo','tipo_cantidad_pago','regla_fraccion')")" = "5"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT count(*) FROM information_schema.columns WHERE table_name='reserva_stock_producto' AND column_name IN ('id_detalle_pedido','id_variante','cantidad','estado')")" = "4"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT count(*) FROM information_schema.table_constraints WHERE table_name='registro_trabajo_avance' AND constraint_name='fk_avance_tarifa'")" = "1"
+
+      - name: Probar flujo clave contra PostgreSQL
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp -Dtest=PostgresIntegracionTest test
 
       - name: Detener aplicacion
         if: always()

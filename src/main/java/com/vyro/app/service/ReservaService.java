@@ -167,6 +167,19 @@ public class ReservaService {
                 .orElse(0);
     }
 
+    /**
+     * Cantidad reservada activa de una variante que pertenece a pedidos
+     * distintos del indicado. Para una venta independiente se pasa null y se
+     * obtiene la reserva total, de modo que nunca se pueda consumir stock ya
+     * separado para otro pedido.
+     */
+    @Transactional(readOnly = true)
+    public int reservadoActivoDeOtros(Integer idVariante, Integer idPedido) {
+        return Optional.ofNullable(
+                        reservaRepo.sumCantidadActivaPorVarianteExcluyendoPedido(idVariante, idPedido))
+                .orElse(0);
+    }
+
     @Transactional(readOnly = true)
     public Map<Integer, Integer> reservadoActivoPorDetalle(Integer idPedido) {
         List<ReservaStockProducto> activas = reservaRepo
@@ -197,17 +210,20 @@ public class ReservaService {
             reservadoTotal.put(((Number) fila[0]).intValue(), ((Number) fila[1]).intValue());
         }
 
-        Map<Integer, Integer> enProduccion = new HashMap<>();
+        Map<Integer, Map<Integer, Integer>> enProduccionPorPedido = new HashMap<>();
         Map<Integer, List<String>> ordenesActivas = new HashMap<>();
         List<OrdenProduccion> ordenes = ordenRepo.findByEstadoNotInOrderByFechaCreacionDesc(
                 List.of("COMPLETADA", "CANCELADA"));
         for (OrdenProduccion orden : ordenes) {
             if (orden.getPedido() != null) {
-                ordenesActivas.computeIfAbsent(orden.getPedido().getIdPedido(), k -> new ArrayList<>())
+                Integer idPedido = orden.getPedido().getIdPedido();
+                ordenesActivas.computeIfAbsent(idPedido, k -> new ArrayList<>())
                         .add(orden.getCodigo());
                 for (DetalleOrdenProduccion det : orden.getDetalles()) {
-                    enProduccion.merge(det.getVariante().getIdVariante(),
-                            Math.max(det.getCantidadPendiente(), 0), Integer::sum);
+                    enProduccionPorPedido
+                            .computeIfAbsent(idPedido, k -> new HashMap<>())
+                            .merge(det.getVariante().getIdVariante(),
+                                    Math.max(det.getCantidadPendiente(), 0), Integer::sum);
                 }
             }
         }
@@ -233,7 +249,7 @@ public class ReservaService {
         List<PedidoAtencion> resultado = new ArrayList<>();
         for (Pedido pedido : pedidos) {
             List<PedidoAtencion> uno = construirAtencion(pedido, stock, reservadoTotal,
-                    enProduccion, ordenesActivas, modelosConFicha, reservasPorPedido);
+                    enProduccionPorPedido, ordenesActivas, modelosConFicha, reservasPorPedido);
             if (!uno.isEmpty()) {
                 resultado.add(uno.get(0));
             }
@@ -280,7 +296,7 @@ public class ReservaService {
         Set<Integer> modelosConFicha = new HashSet<>(fichaRepo.findModelosConFichaActiva());
 
         List<PedidoAtencion> atenciones = construirAtencion(pedido, stock, reservadoTotal,
-                enProduccion, ordenesActivas, modelosConFicha, null);
+                Map.of(pedido.getIdPedido(), enProduccion), ordenesActivas, modelosConFicha, null);
         if (!atenciones.isEmpty()) {
             PedidoAtencion atencion = atenciones.get(0);
             if (!Objects.equals(pedido.getEstadoAtencion(), atencion.estadoAtencion())) {
@@ -293,13 +309,18 @@ public class ReservaService {
     private List<PedidoAtencion> construirAtencion(Pedido pedido,
                                                     Map<Integer, Integer> stock,
                                                     Map<Integer, Integer> reservadoTotal,
-                                                    Map<Integer, Integer> enProduccion,
+                                                    Map<Integer, Map<Integer, Integer>> enProduccionPorPedido,
                                                     Map<Integer, List<String>> ordenesActivas,
                                                     Set<Integer> modelosConFicha,
                                                     Map<Integer, Map<Integer, Integer>> reservasPorPedido) {
         if (pedido.getDetalles() == null || pedido.getDetalles().isEmpty()) {
             return List.of();
         }
+
+        // La producción de un pedido no cubre a otro pedido del mismo SKU.
+        Map<Integer, Integer> enProduccion = enProduccionPorPedido != null
+                ? enProduccionPorPedido.getOrDefault(pedido.getIdPedido(), Map.of())
+                : Map.of();
 
         Map<Integer, Integer> reservadoPorDetalle = reservasPorPedido != null
                 ? new HashMap<>(reservasPorPedido.getOrDefault(pedido.getIdPedido(), Map.of()))

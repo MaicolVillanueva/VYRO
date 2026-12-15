@@ -56,12 +56,16 @@ abstract class IntegracionBaseTest {
     @Autowired protected LoteEtapaRepository loteEtapaRepo;
     @Autowired protected ConsumoMaterialLoteRepository consumoRepo;
     @Autowired protected ReservaStockProductoRepository reservaRepo;
+    @Autowired protected VentaRepository ventaRepo;
+    @Autowired protected MovimientoProductoRepository movimientoProductoRepo;
 
     @Autowired protected PagoTrabajadorService pagoService;
     @Autowired protected PedidoService pedidoService;
     @Autowired protected ReservaService reservaService;
     @Autowired protected ProduccionService produccionService;
     @Autowired protected FichaTecnicaService fichaService;
+    @Autowired protected VentaService ventaService;
+    @Autowired protected CatalogoService catalogoService;
 
     protected Usuario crearUsuario() {
         return crearUsuario("admin", "admin@vyro.local", "ADMIN");

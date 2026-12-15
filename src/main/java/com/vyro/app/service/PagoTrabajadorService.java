@@ -11,6 +11,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,10 +73,15 @@ public class PagoTrabajadorService {
     }
 
     /**
-     * Calcula la mano de obra real por par de un modelo a partir de los
-     * registros de producción. Para no mezclar etapas distintas, se obtiene
-     * el costo promedio de cada etapa y luego se suman; así un lote que pasó
-     * por corte, aparado y armado refleja el trabajo completo.
+     * Calcula la mano de obra real por par de un modelo.
+     *
+     * <p>Cuando existen registros asociados a lotes, se agrupan por lote y
+     * etapa: el importe suma los pagos de todos los trabajadores de esa etapa,
+     * pero el denominador es la cantidad única de pares del lote. Así dos
+     * trabajadores que procesan los mismos 12 pares no duplican el divisor
+     * (12 + 12 = 24). Los registros manuales sin lote se usan solo como
+     * respaldo cuando el modelo no tiene registros de lote, para no mezclar
+     * fuentes distintas.</p>
      */
     @Transactional(readOnly = true)
     public CostoManoObraModelo calcularCostoManoObraModelo(Integer idModelo) {
@@ -83,22 +89,59 @@ public class PagoTrabajadorService {
             return new CostoManoObraModelo(BigDecimal.ZERO, false, 0);
         }
         List<RegistroTrabajo> registros = registroRepo.findByModeloIdModeloOrderByFechaDesc(idModelo);
+        List<RegistroTrabajo> conLote = registros.stream()
+                .filter(r -> r.getIdLote() != null && montoValido(r))
+                .toList();
+        List<RegistroTrabajo> manuales = registros.stream()
+                .filter(r -> r.getIdLote() == null && montoValido(r))
+                .toList();
+
         Map<Integer, BigDecimal[]> acumuladoPorEtapa = new LinkedHashMap<>();
         int registrosUsados = 0;
 
-        for (RegistroTrabajo registro : registros) {
-            int pares = paresConsiderados(registro);
-            BigDecimal monto = registro.getMontoGenerado();
-            if (pares <= 0 || monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
+        if (!conLote.isEmpty()) {
+            // lote -> etapa -> registros
+            Map<Integer, Map<Integer, List<RegistroTrabajo>>> porLoteEtapa = new LinkedHashMap<>();
+            for (RegistroTrabajo registro : conLote) {
+                Integer claveEtapa = claveEtapa(registro);
+                porLoteEtapa
+                        .computeIfAbsent(registro.getIdLote(), k -> new LinkedHashMap<>())
+                        .computeIfAbsent(claveEtapa, k -> new ArrayList<>())
+                        .add(registro);
             }
-            Integer claveEtapa = registro.getEtapa() != null
-                    ? registro.getEtapa().getIdEtapa() : 0;
-            BigDecimal[] acumulado = acumuladoPorEtapa.computeIfAbsent(
-                    claveEtapa, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
-            acumulado[0] = acumulado[0].add(monto);
-            acumulado[1] = acumulado[1].add(BigDecimal.valueOf(pares));
-            registrosUsados++;
+            for (Map.Entry<Integer, Map<Integer, List<RegistroTrabajo>>> porLote : porLoteEtapa.entrySet()) {
+                int paresLote = paresDelLote(porLote.getKey(), porLote.getValue());
+                for (Map.Entry<Integer, List<RegistroTrabajo>> porEtapa : porLote.getValue().entrySet()) {
+                    BigDecimal montoEtapa = BigDecimal.ZERO;
+                    for (RegistroTrabajo registro : porEtapa.getValue()) {
+                        montoEtapa = montoEtapa.add(registro.getMontoGenerado());
+                        registrosUsados++;
+                    }
+                    if (paresLote <= 0 || montoEtapa.compareTo(BigDecimal.ZERO) <= 0) {
+                        continue;
+                    }
+                    BigDecimal[] acumulado = acumuladoPorEtapa.computeIfAbsent(
+                            porEtapa.getKey(), k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+                    acumulado[0] = acumulado[0].add(montoEtapa);
+                    acumulado[1] = acumulado[1].add(BigDecimal.valueOf(paresLote));
+                }
+            }
+        } else {
+            // Respaldo para registros manuales históricos. Se agrupan por
+            // etapa y se suman sus cantidades porque no existe un lote que
+            // permita identificar solapamientos.
+            for (RegistroTrabajo registro : manuales) {
+                int pares = paresFisicos(registro);
+                if (pares <= 0) {
+                    continue;
+                }
+                Integer claveEtapa = claveEtapa(registro);
+                BigDecimal[] acumulado = acumuladoPorEtapa.computeIfAbsent(
+                        claveEtapa, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+                acumulado[0] = acumulado[0].add(registro.getMontoGenerado());
+                acumulado[1] = acumulado[1].add(BigDecimal.valueOf(pares));
+                registrosUsados++;
+            }
         }
 
         if (registrosUsados == 0) {
@@ -118,13 +161,39 @@ public class PagoTrabajadorService {
                 registrosUsados);
     }
 
-    private int paresConsiderados(RegistroTrabajo registro) {
-        String tipo = CalculoPagoTrabajo.normalizarTipoCantidad(registro.getTipoCantidadPago());
-        return switch (tipo) {
-            case CalculoPagoTrabajo.TIPO_APROBADOS -> n(registro.getParesAprobados());
-            case CalculoPagoTrabajo.TIPO_TERMINADOS -> n(registro.getParesTerminados());
-            default -> n(registro.getParesTrabajados());
-        };
+    private boolean montoValido(RegistroTrabajo registro) {
+        return registro.getMontoGenerado() != null
+                && registro.getMontoGenerado().compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private Integer claveEtapa(RegistroTrabajo registro) {
+        return registro.getEtapa() != null ? registro.getEtapa().getIdEtapa() : 0;
+    }
+
+    /**
+     * Cantidad única de pares del lote para el etapa. Si el lote no existe o
+     * no tiene cantidad programada, se usa el mayor avance físico reportado
+     * por los trabajadores para no sumar pares duplicados.
+     */
+    private int paresDelLote(Integer idLote, Map<Integer, List<RegistroTrabajo>> porEtapa) {
+        int paresProgramados = loteRepo.findById(idLote)
+                .map(LoteProduccion::getCantidadProgramada)
+                .orElse(0);
+        if (paresProgramados > 0) {
+            return paresProgramados;
+        }
+        int maximo = 0;
+        for (List<RegistroTrabajo> registros : porEtapa.values()) {
+            for (RegistroTrabajo registro : registros) {
+                maximo = Math.max(maximo, paresFisicos(registro));
+            }
+        }
+        return maximo;
+    }
+
+    private int paresFisicos(RegistroTrabajo registro) {
+        return Math.max(n(registro.getParesTrabajados()),
+                Math.max(n(registro.getParesTerminados()), n(registro.getParesAprobados())));
     }
 
     @Transactional(readOnly = true)
@@ -211,13 +280,7 @@ public class PagoTrabajadorService {
         TarifaTrabajador tarifa = tarifaRepo.findById(idTarifa)
                 .orElseThrow(() -> new IllegalArgumentException("Tarifa no encontrada."));
 
-        if (tarifa.getTrabajador() != null
-                && !tarifa.getTrabajador().getIdTrabajador().equals(idTrabajador)) {
-            throw new IllegalArgumentException("La tarifa seleccionada no pertenece a ese trabajador.");
-        }
-        if (!Boolean.TRUE.equals(tarifa.getEstado())) {
-            throw new IllegalArgumentException("No se puede registrar trabajo con una tarifa histórica o cerrada.");
-        }
+        validarTarifaSeleccionada(tarifa, idTrabajador, null, null, fechaTrabajo, false);
 
         String base = CalculoPagoTrabajo.normalizarBase(tarifa.getBaseCalculo());
         int pares = paresExactos(cantidad, base);
@@ -304,24 +367,27 @@ public class PagoTrabajadorService {
                 ? tarifaRepo.findById(idTarifa).orElseThrow(() -> new IllegalArgumentException("Tarifa no encontrada."))
                 : buscarTarifaAplicable(idTrabajador, modelo != null ? modelo.getIdModelo() : null,
                     etapa != null ? etapa.getIdEtapa() : null, fechaTrabajo);
-        if (tarifa.getTrabajador() != null
-                && !tarifa.getTrabajador().getIdTrabajador().equals(idTrabajador)) {
-            throw new IllegalArgumentException("La tarifa seleccionada no pertenece a ese trabajador.");
-        }
-        if (!Boolean.TRUE.equals(tarifa.getEstado())) {
-            throw new IllegalArgumentException("No se puede registrar trabajo con una tarifa histórica o cerrada.");
-        }
-        if (modelo != null && tarifa.getModelo() != null
-                && !tarifa.getModelo().getIdModelo().equals(modelo.getIdModelo())) {
-            throw new IllegalArgumentException("La tarifa seleccionada no corresponde al modelo del lote.");
-        }
+        validarTarifaSeleccionada(tarifa, idTrabajador,
+                modelo != null ? modelo.getIdModelo() : null,
+                etapa != null ? etapa.getIdEtapa() : null,
+                fechaTrabajo, true);
 
-        String clave = String.format("LOTE:%d:TRAB:%d:TARIFA:%d:MODELO:%s:ETAPA:%s",
-                idLote, idTrabajador, tarifa.getIdTarifa(),
+        // La clave no incluye la tarifa: la tarifa es un snapshot del avance.
+        // Así, cambiar de tarifa en el mismo lote no crea un segundo pago por
+        // las cantidades ya contabilizadas.
+        String clave = String.format("LOTE:%d:TRAB:%d:MODELO:%s:ETAPA:%s",
+                idLote, idTrabajador,
                 modelo != null ? modelo.getIdModelo() : "GENERAL",
                 etapa != null ? etapa.getIdEtapa() : "GENERAL");
-        Optional<RegistroTrabajo> existenteOpt = registroRepo.findByClaveOrigen(clave);
-        if (existenteOpt.isPresent() && existenteOpt.get().getLiquidacion() != null) {
+        List<RegistroTrabajo> grupo = registroRepo.findAvanceLote(
+                idLote, idTrabajador,
+                modelo != null ? modelo.getIdModelo() : null,
+                etapa != null ? etapa.getIdEtapa() : null);
+        RegistroTrabajo registro = grupo.stream()
+                .filter(r -> clave.equals(r.getClaveOrigen()))
+                .findFirst()
+                .orElse(null);
+        if (registro != null && registro.getLiquidacion() != null) {
             throw new IllegalArgumentException("El avance de este lote ya fue liquidado; no se puede modificar.");
         }
 
@@ -330,44 +396,33 @@ public class PagoTrabajadorService {
         int aprobadosPrevios = 0;
         int rechazadosPrevios = 0;
         int reparablesPrevios = 0;
-        BigDecimal montoPrevio = BigDecimal.ZERO;
-        BigDecimal cantidadPagadaPrevia = BigDecimal.ZERO;
-        RegistroTrabajo registro = existenteOpt.orElse(null);
-
-        // Un avance ya generado conserva la tarifa y la regla con las que nació.
-        // Solo el primer avance toma los valores actuales de la tarifa.
-        BigDecimal tarifaAplicada = registro != null && registro.getTarifaMonto() != null
-                && registro.getTarifaMonto().compareTo(BigDecimal.ZERO) > 0
-                ? registro.getTarifaMonto() : tarifa.getMonto();
-        String baseAplicada = registro != null && registro.getBaseCalculo() != null
-                ? registro.getBaseCalculo() : tarifa.getBaseCalculo();
-        String tipoAplicado = registro != null && registro.getTipoCantidadPago() != null
-                ? registro.getTipoCantidadPago() : tarifa.getTipoCantidadPago();
-        String reglaAplicada = registro != null && registro.getReglaFraccion() != null
-                ? registro.getReglaFraccion() : tarifa.getReglaFraccion();
-
-        if (registro != null) {
-            trabajadosPrevios = n(registro.getParesTrabajados());
-            terminadosPrevios = n(registro.getParesTerminados());
-            aprobadosPrevios = n(registro.getParesAprobados());
-            rechazadosPrevios = n(registro.getParesRechazados());
-            reparablesPrevios = n(registro.getParesReparables());
-            montoPrevio = registro.getMontoGenerado() != null ? registro.getMontoGenerado() : BigDecimal.ZERO;
-            CalculoPagoTrabajo.Resultado previo = CalculoPagoTrabajo.calcular(
-                    trabajadosPrevios, terminadosPrevios, aprobadosPrevios, rechazadosPrevios,
-                    reparablesPrevios, tarifaAplicada, baseAplicada, tipoAplicado, reglaAplicada);
-            cantidadPagadaPrevia = previo.cantidadPagada();
+        BigDecimal montoPrevioTotal = BigDecimal.ZERO;
+        int paresPagadosPrevios = 0;
+        String tipoReferencia = tarifa.getTipoCantidadPago();
+        if (!grupo.isEmpty()) {
+            tipoReferencia = grupo.get(0).getTipoCantidadPago() != null
+                    ? grupo.get(0).getTipoCantidadPago() : tipoReferencia;
+        }
+        for (RegistroTrabajo previo : grupo) {
+            trabajadosPrevios = Math.max(trabajadosPrevios, n(previo.getParesTrabajados()));
+            terminadosPrevios = Math.max(terminadosPrevios, n(previo.getParesTerminados()));
+            aprobadosPrevios = Math.max(aprobadosPrevios, n(previo.getParesAprobados()));
+            rechazadosPrevios = Math.max(rechazadosPrevios, n(previo.getParesRechazados()));
+            reparablesPrevios = Math.max(reparablesPrevios, n(previo.getParesReparables()));
+            paresPagadosPrevios = Math.max(paresPagadosPrevios, paresPagadosDe(previo));
+            montoPrevioTotal = montoPrevioTotal.add(
+                    previo.getMontoGenerado() != null ? previo.getMontoGenerado() : BigDecimal.ZERO);
         }
 
         // Los pares trabajados y terminados son hitos físicos: una vez alcanzados
-        // no pueden retroceder. En cambio, aprobados/reparables/rechazados son
-        // clasificaciones de calidad y sí pueden reclasificarse (por ejemplo, un
-        // par reparable que luego se aprueba). Lo que nunca puede bajar es la
-        // cantidad que se está pagando ni el importe ya generado.
+        // no pueden retroceder. Aprobados/reparables/rechazados son
+        // clasificaciones de calidad y sí pueden reclasificarse.
         boolean disminuyeHitoFisico = paresTrabajadosAcum < trabajadosPrevios
                 || paresTerminadosAcum < terminadosPrevios;
-        boolean disminuyeCantidadPagada = switch (CalculoPagoTrabajo
-                .normalizarTipoCantidad(tipoAplicado)) {
+        String tipoNueva = CalculoPagoTrabajo.normalizarTipoCantidad(tarifa.getTipoCantidadPago());
+        boolean mismaModalidadCantidad = tipoNueva.equals(
+                CalculoPagoTrabajo.normalizarTipoCantidad(tipoReferencia));
+        boolean disminuyeCantidadPagada = mismaModalidadCantidad && switch (tipoNueva) {
             case CalculoPagoTrabajo.TIPO_APROBADOS -> paresAprobadosAcum < aprobadosPrevios;
             case CalculoPagoTrabajo.TIPO_TERMINADOS -> paresTerminadosAcum < terminadosPrevios;
             default -> paresTrabajadosAcum < trabajadosPrevios;
@@ -377,53 +432,66 @@ public class PagoTrabajadorService {
                     "Los avances acumulados no pueden disminuir. Registra una corrección con un nuevo avance.");
         }
 
-        CalculoPagoTrabajo.Resultado resultado = CalculoPagoTrabajo.calcular(
-                paresTrabajadosAcum, paresTerminadosAcum, paresAprobadosAcum,
-                paresRechazadosAcum, paresReparablesAcum,
-                tarifaAplicada, baseAplicada, tipoAplicado, reglaAplicada);
-        BigDecimal montoTotal = resultado.monto();
-        if (montoTotal.compareTo(montoPrevio) < 0) {
-            throw new IllegalArgumentException(
-                    "El nuevo cálculo reduce un importe ya generado. Ajusta la cantidad o la regla de pago.");
-        }
-        BigDecimal deltaMonto = montoTotal.subtract(montoPrevio);
-        BigDecimal deltaCantidad = resultado.cantidadPagada().subtract(cantidadPagadaPrevia);
-
         boolean huboCambioCantidades = trabajadosPrevios != paresTrabajadosAcum
                 || terminadosPrevios != paresTerminadosAcum
                 || aprobadosPrevios != paresAprobadosAcum
                 || rechazadosPrevios != paresRechazadosAcum
                 || reparablesPrevios != paresReparablesAcum;
-        if (!huboCambioCantidades && registro != null) {
-            return new ResultadoAvance(registro, montoPrevio, BigDecimal.ZERO);
+        if (!huboCambioCantidades) {
+            if (registro != null) {
+                return new ResultadoAvance(registro, montoPrevioTotal, BigDecimal.ZERO);
+            }
+            throw new IllegalArgumentException(
+                    "El avance ya fue registrado con esas cantidades; no se genera un nuevo pago. "
+                    + "Indica cantidades adicionales para registrar un avance.");
         }
+
+        // Calcula cuántos pares adicionales se están pagando realmente y
+        // aplica la tarifa vigente solo a ese delta. Los pares ya pagados no
+        // se recalculan con la tarifa nueva.
+        CalculoPagoTrabajo.Resultado resultadoNuevo = CalculoPagoTrabajo.calcular(
+                paresTrabajadosAcum, paresTerminadosAcum, paresAprobadosAcum,
+                paresRechazadosAcum, paresReparablesAcum,
+                tarifa.getMonto(), tarifa.getBaseCalculo(),
+                tarifa.getTipoCantidadPago(), tarifa.getReglaFraccion());
+        int deltaPares = Math.max(resultadoNuevo.paresPagados() - paresPagadosPrevios, 0);
+        CalculoPagoTrabajo.Resultado resultadoDelta = CalculoPagoTrabajo.calcular(
+                deltaPares, deltaPares, deltaPares, 0, 0,
+                tarifa.getMonto(), tarifa.getBaseCalculo(),
+                tarifa.getTipoCantidadPago(), tarifa.getReglaFraccion());
+        BigDecimal deltaMonto = resultadoDelta.monto();
+        BigDecimal deltaCantidad = resultadoDelta.cantidadPagada();
+        BigDecimal montoTotal = montoPrevioTotal.add(deltaMonto);
 
         if (registro == null) {
             registro = new RegistroTrabajo();
             registro.setClaveOrigen(clave);
         }
+        BigDecimal montoRegistroPrevio = registro.getMontoGenerado() != null
+                ? registro.getMontoGenerado() : BigDecimal.ZERO;
+
         registro.setTrabajador(trabajador);
         registro.setTarifa(tarifa);
         registro.setModelo(modelo);
         registro.setIdLote(idLote);
         registro.setEtapa(etapa);
         registro.setFecha(fechaRegistro(fechaTrabajo));
-        registro.setCantidad(resultado.cantidadPagada().compareTo(BigDecimal.ZERO) > 0
-                ? resultado.cantidadPagada() : resultado.cantidadExacta());
-        registro.setCantidadBase(resultado.cantidadExacta());
+        registro.setCantidad(resultadoNuevo.cantidadPagada().compareTo(BigDecimal.ZERO) > 0
+                ? resultadoNuevo.cantidadPagada() : resultadoNuevo.cantidadExacta());
+        registro.setCantidadBase(resultadoNuevo.cantidadExacta());
         registro.setUnidadCalculo(tarifa.getModalidad() != null
-                ? tarifa.getModalidad().getNombre() : resultado.baseCalculo());
-        registro.setMontoGenerado(montoTotal);
+                ? tarifa.getModalidad().getNombre() : resultadoNuevo.baseCalculo());
+        registro.setMontoGenerado(montoRegistroPrevio.add(deltaMonto));
         registro.setParesTrabajados(paresTrabajadosAcum);
         registro.setParesTerminados(paresTerminadosAcum);
         registro.setParesAprobados(paresAprobadosAcum);
         registro.setParesRechazados(paresRechazadosAcum);
         registro.setParesReparables(paresReparablesAcum);
-        registro.setTarifaMonto(tarifaAplicada);
+        registro.setTarifaMonto(tarifa.getMonto());
         registro.setTarifaModalidad(tarifa.getModalidad() != null ? tarifa.getModalidad().getNombre() : null);
-        registro.setBaseCalculo(resultado.baseCalculo());
-        registro.setTipoCantidadPago(resultado.tipoCantidadPago());
-        registro.setReglaFraccion(resultado.reglaFraccion());
+        registro.setBaseCalculo(resultadoNuevo.baseCalculo());
+        registro.setTipoCantidadPago(resultadoNuevo.tipoCantidadPago());
+        registro.setReglaFraccion(resultadoNuevo.reglaFraccion());
         registro.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : null);
         aplicarSnapshotModelo(registro, modelo);
 
@@ -436,6 +504,11 @@ public class PagoTrabajadorService {
         avance.setParesReparables(paresReparablesAcum - reparablesPrevios);
         avance.setCantidadPago(deltaCantidad);
         avance.setMontoDelta(deltaMonto);
+        avance.setTarifa(tarifa);
+        avance.setTarifaMonto(tarifa.getMonto());
+        avance.setBaseCalculo(resultadoDelta.baseCalculo());
+        avance.setTipoCantidadPago(resultadoDelta.tipoCantidadPago());
+        avance.setReglaFraccion(resultadoDelta.reglaFraccion());
         avance.setObservacion(observacion != null && !observacion.isBlank() ? observacion.trim() : null);
         registro.agregarAvance(avance);
 
@@ -678,6 +751,65 @@ public class PagoTrabajadorService {
 
     private LocalDateTime fechaRegistro(LocalDate fechaTrabajo) {
         return fechaTrabajo != null ? LocalDateTime.of(fechaTrabajo, LocalTime.NOON) : LocalDateTime.now();
+    }
+
+    /**
+     * Valida que la tarifa seleccionada manualmente pertenezca al trabajador,
+     * esté activa, esté vigente a la fecha del trabajo y, cuando el avance
+     * tiene contexto de lote, corresponda al modelo y etapa.
+     */
+    private void validarTarifaSeleccionada(TarifaTrabajador tarifa, Integer idTrabajador,
+                                           Integer idModelo, Integer idEtapa,
+                                           LocalDate fechaTrabajo, boolean exigirEtapa) {
+        if (tarifa == null) {
+            throw new IllegalArgumentException("Tarifa no encontrada.");
+        }
+        if (tarifa.getTrabajador() != null
+                && !tarifa.getTrabajador().getIdTrabajador().equals(idTrabajador)) {
+            throw new IllegalArgumentException("La tarifa seleccionada no pertenece a ese trabajador.");
+        }
+        if (!Boolean.TRUE.equals(tarifa.getEstado())) {
+            throw new IllegalArgumentException("No se puede registrar trabajo con una tarifa histórica o cerrada.");
+        }
+        LocalDate fecha = fechaTrabajo != null ? fechaTrabajo : LocalDate.now();
+        if (tarifa.getFechaInicio() != null && fecha.isBefore(tarifa.getFechaInicio())) {
+            throw new IllegalArgumentException(
+                    "La tarifa seleccionada no está vigente para la fecha del trabajo (inicia el "
+                    + tarifa.getFechaInicio() + ").");
+        }
+        if (tarifa.getFechaFin() != null && fecha.isAfter(tarifa.getFechaFin())) {
+            throw new IllegalArgumentException(
+                    "La tarifa seleccionada está vencida para la fecha del trabajo (terminó el "
+                    + tarifa.getFechaFin() + ").");
+        }
+        if (idModelo != null && tarifa.getModelo() != null
+                && !tarifa.getModelo().getIdModelo().equals(idModelo)) {
+            throw new IllegalArgumentException("La tarifa seleccionada no corresponde al modelo del lote.");
+        }
+        if (tarifa.getEtapa() != null) {
+            if (idEtapa == null && exigirEtapa) {
+                throw new IllegalArgumentException(
+                        "La tarifa seleccionada pertenece a una etapa; indica la etapa del avance.");
+            }
+            if (idEtapa != null && !tarifa.getEtapa().getIdEtapa().equals(idEtapa)) {
+                throw new IllegalArgumentException("La tarifa seleccionada no corresponde a la etapa del lote.");
+            }
+        }
+    }
+
+    /**
+     * Pares realmente pagados por un registro, expresados en pares. La
+     * cantidad se guarda en la unidad de la tarifa (par o docena).
+     */
+    private int paresPagadosDe(RegistroTrabajo registro) {
+        if (registro == null || registro.getCantidad() == null) {
+            return 0;
+        }
+        String base = CalculoPagoTrabajo.normalizarBase(registro.getBaseCalculo());
+        BigDecimal pares = CalculoPagoTrabajo.BASE_DOCENA.equals(base)
+                ? registro.getCantidad().multiply(BigDecimal.valueOf(12))
+                : registro.getCantidad();
+        return Math.max(pares.setScale(0, RoundingMode.HALF_UP).intValue(), 0);
     }
 
     private void validarCantidadesCalidad(int trabajados, int terminados, int aprobados,

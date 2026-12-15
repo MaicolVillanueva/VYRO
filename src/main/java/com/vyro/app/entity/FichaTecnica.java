@@ -141,6 +141,11 @@ public class FichaTecnica {
                 .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
     }
 
+    public BigDecimal getMargenBrutoPorDocena() {
+        return getMargenBrutoPorPar().multiply(CalculadoraConsumo.PARES_POR_DOCENA)
+                .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
+    }
+
     public BigDecimal getUtilidadNetaPorPar() {
         return getPrecioVentaPorPar().subtract(getCostoFabricacionPorPar())
                 .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
@@ -148,6 +153,12 @@ public class FichaTecnica {
 
     public BigDecimal getUtilidadNetaEfectivaPorPar() {
         return getPrecioVentaPorPar().subtract(getCostoFabricacionEfectivoPorPar())
+                .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getUtilidadNetaEfectivaPorDocena() {
+        return getUtilidadNetaEfectivaPorPar()
+                .multiply(CalculadoraConsumo.PARES_POR_DOCENA)
                 .setScale(CalculadoraConsumo.ESCALA_MONEDA, RoundingMode.HALF_UP);
     }
 

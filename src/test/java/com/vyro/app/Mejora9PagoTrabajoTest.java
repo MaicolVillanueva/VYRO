@@ -380,4 +380,184 @@ class Mejora9PagoTrabajoTest extends IntegracionBaseTest {
         assertThat(pagoService.totalSinLiquidar(trabajador.getIdTrabajador()))
                 .isEqualByComparingTo("20.00");
     }
+
+    @Test
+    @DisplayName("9.13 Cambiar la tarifa en el mismo lote no vuelve a pagar cantidades ya contabilizadas")
+    void cambiarTarifaMismoLoteNoRepaga() {
+        Area area = crearArea("Producción");
+        Usuario usuario = crearUsuario();
+        Trabajador trabajador = crearTrabajador(area, "T-010");
+        Modelo modelo = crearModelo("TARIFA-CAMBIA");
+        Talla talla = crearTalla("39", 1);
+        Color color = crearColor("Negro");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-TARIFA-CAMBIA");
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        Material material = crearMaterial(unidad, "MAT-TARIFA-CAMBIA", "5");
+        FichaTecnica ficha = crearFicha(modelo, material, "0.5", "0", "0");
+        OrdenProduccion orden = crearOrden(usuario, null, modelo, variante, ficha, 24);
+        LoteProduccion lote = crearLote(primerDetalle(orden), 24, "EN_PRODUCCION");
+
+        ModalidadPago modalidad = crearModalidad("POR_PAR");
+        TarifaTrabajador tarifa10 = crearTarifa(trabajador, modelo, modalidad, null,
+                "10", basePar(), CalculoPagoTrabajo.TIPO_TRABAJADOS,
+                CalculoPagoTrabajo.REGLA_FRACCION_EXACTA, "SEMANAL", LocalDate.now().minusDays(5));
+        TarifaTrabajador tarifa12 = crearTarifa(trabajador, modelo, modalidad, null,
+                "12", basePar(), CalculoPagoTrabajo.TIPO_TRABAJADOS,
+                CalculoPagoTrabajo.REGLA_FRACCION_EXACTA, "SEMANAL", LocalDate.now().minusDays(1));
+
+        PagoTrabajadorService.ResultadoAvance primera = pagoService.registrarAvanceLote(
+                trabajador.getIdTrabajador(), tarifa10.getIdTarifa(), lote.getIdLote(),
+                modelo.getIdModelo(), null, 12, 12, 12, 0, 0, LocalDate.now(), "Con tarifa 10");
+        assertThat(primera.montoDelta()).isEqualByComparingTo("120.00");
+
+        PagoTrabajadorService.ResultadoAvance sinCambios = pagoService.registrarAvanceLote(
+                trabajador.getIdTrabajador(), tarifa12.getIdTarifa(), lote.getIdLote(),
+                modelo.getIdModelo(), null, 12, 12, 12, 0, 0, LocalDate.now(), "Cambio de tarifa sin más pares");
+        assertThat(sinCambios.montoDelta()).isEqualByComparingTo("0.00");
+        assertThat(sinCambios.montoTotal()).isEqualByComparingTo("120.00");
+
+        PagoTrabajadorService.ResultadoAvance segundaDocena = pagoService.registrarAvanceLote(
+                trabajador.getIdTrabajador(), tarifa12.getIdTarifa(), lote.getIdLote(),
+                modelo.getIdModelo(), null, 24, 24, 24, 0, 0, LocalDate.now(), "Segunda docena");
+        assertThat(segundaDocena.montoDelta()).isEqualByComparingTo("144.00");
+        assertThat(segundaDocena.montoTotal()).isEqualByComparingTo("264.00");
+        assertThat(segundaDocena.registro().getMontoGenerado()).isEqualByComparingTo("264.00");
+        assertThat(segundaDocena.registro().getTarifaMonto()).isEqualByComparingTo("12");
+        assertThat(segundaDocena.registro().getAvances()).hasSize(2);
+        assertThat(segundaDocena.registro().getAvances().get(1).getTarifaMonto())
+                .isEqualByComparingTo("12");
+        assertThat(pagoService.totalSinLiquidar(trabajador.getIdTrabajador()))
+                .isEqualByComparingTo("264.00");
+    }
+
+    @Test
+    @DisplayName("9.14 Una tarifa vencida no se puede usar para un avance")
+    void tarifaVencidaNoSeUsa() {
+        Area area = crearArea("Producción");
+        Usuario usuario = crearUsuario();
+        Trabajador trabajador = crearTrabajador(area, "T-011");
+        Modelo modelo = crearModelo("TARIFA-VENCIDA");
+        Talla talla = crearTalla("40", 2);
+        Color color = crearColor("Azul");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-TARIFA-VENCIDA");
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        Material material = crearMaterial(unidad, "MAT-TARIFA-VENCIDA", "5");
+        FichaTecnica ficha = crearFicha(modelo, material, "0.5", "0", "0");
+        OrdenProduccion orden = crearOrden(usuario, null, modelo, variante, ficha, 12);
+        LoteProduccion lote = crearLote(primerDetalle(orden), 12, "EN_PRODUCCION");
+        ModalidadPago modalidad = crearModalidad("POR_PAR");
+        TarifaTrabajador vencida = crearTarifa(trabajador, modelo, modalidad, null,
+                "10", basePar(), CalculoPagoTrabajo.TIPO_TRABAJADOS,
+                CalculoPagoTrabajo.REGLA_FRACCION_EXACTA, "SEMANAL", LocalDate.now().minusDays(10));
+        vencida.setFechaFin(LocalDate.now().minusDays(1));
+        tarifaRepo.saveAndFlush(vencida);
+
+        assertThatThrownBy(() -> pagoService.registrarAvanceLote(
+                trabajador.getIdTrabajador(), vencida.getIdTarifa(), lote.getIdLote(),
+                modelo.getIdModelo(), null, 5, 5, 5, 0, 0, LocalDate.now(), "Tarifa vencida"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("vencida");
+        assertThat(registroRepo.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("9.15 Una tarifa de otra etapa no se puede aplicar al lote")
+    void tarifaDeOtraEtapaNoSeUsa() {
+        Area area = crearArea("Producción");
+        Usuario usuario = crearUsuario();
+        Trabajador trabajador = crearTrabajador(area, "T-012");
+        Modelo modelo = crearModelo("TARIFA-ETAPA");
+        Talla talla = crearTalla("41", 3);
+        Color color = crearColor("Rojo");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-TARIFA-ETAPA");
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        Material material = crearMaterial(unidad, "MAT-TARIFA-ETAPA", "5");
+        FichaTecnica ficha = crearFicha(modelo, material, "0.5", "0", "0");
+        List<EtapaProduccion> etapas = crearEtapasEstandar();
+        OrdenProduccion orden = crearOrden(usuario, null, modelo, variante, ficha, 12);
+        LoteProduccion lote = crearLote(primerDetalle(orden), 12, "EN_PRODUCCION");
+        ModalidadPago modalidad = crearModalidad("POR_PAR");
+        TarifaTrabajador deCorte = crearTarifa(trabajador, modelo, modalidad, etapas.get(0),
+                "10", basePar(), CalculoPagoTrabajo.TIPO_TRABAJADOS,
+                CalculoPagoTrabajo.REGLA_FRACCION_EXACTA, "SEMANAL", LocalDate.now().minusDays(1));
+
+        assertThatThrownBy(() -> pagoService.registrarAvanceLote(
+                trabajador.getIdTrabajador(), deCorte.getIdTarifa(), lote.getIdLote(),
+                modelo.getIdModelo(), etapas.get(1).getIdEtapa(), 5, 5, 5, 0, 0,
+                LocalDate.now(), "Etapa incorrecta"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no corresponde a la etapa");
+    }
+
+    @Test
+    @DisplayName("9.16 Dos trabajadores en los mismos 12 pares no duplican el divisor del costo real")
+    void dosTrabajadoresMismosParesNoDuplicanCosto() {
+        Area area = crearArea("Producción");
+        Usuario usuario = crearUsuario();
+        Trabajador uno = crearTrabajador(area, "T-013");
+        Trabajador dos = crearTrabajador(area, "T-014");
+        Modelo modelo = crearModelo("DOS-TRABAJADORES");
+        Talla talla = crearTalla("42", 4);
+        Color color = crearColor("Verde");
+        ProductoVariante variante = crearVariante(modelo, talla, color, "SKU-DOS-TRABAJADORES");
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        Material material = crearMaterial(unidad, "MAT-DOS-TRABAJADORES", "10");
+        FichaTecnica ficha = crearFicha(modelo, material, "0.5", "5", "1");
+        OrdenProduccion orden = crearOrden(usuario, null, modelo, variante, ficha, 12);
+        LoteProduccion lote = crearLote(primerDetalle(orden), 12, "EN_PRODUCCION");
+        ModalidadPago modalidad = crearModalidad("POR_PAR");
+        TarifaTrabajador tarifaUno = crearTarifa(uno, modelo, modalidad, null, "10", basePar(),
+                CalculoPagoTrabajo.TIPO_TRABAJADOS, CalculoPagoTrabajo.REGLA_FRACCION_EXACTA,
+                "SEMANAL", LocalDate.now().minusDays(1));
+        TarifaTrabajador tarifaDos = crearTarifa(dos, modelo, modalidad, null, "10", basePar(),
+                CalculoPagoTrabajo.TIPO_TRABAJADOS, CalculoPagoTrabajo.REGLA_FRACCION_EXACTA,
+                "SEMANAL", LocalDate.now().minusDays(1));
+
+        pagoService.registrarAvanceLote(uno.getIdTrabajador(), tarifaUno.getIdTarifa(),
+                lote.getIdLote(), modelo.getIdModelo(), null, 12, 12, 12, 0, 0,
+                LocalDate.now(), "Trabajador uno");
+        pagoService.registrarAvanceLote(dos.getIdTrabajador(), tarifaDos.getIdTarifa(),
+                lote.getIdLote(), modelo.getIdModelo(), null, 12, 12, 12, 0, 0,
+                LocalDate.now(), "Trabajador dos");
+
+        PagoTrabajadorService.CostoManoObraModelo real =
+                pagoService.calcularCostoManoObraModelo(modelo.getIdModelo());
+        assertThat(real.real()).isTrue();
+        assertThat(real.registrosUsados()).isEqualTo(2);
+        // 120 + 120 pagados por dos trabajadores sobre los mismos 12 pares = 20/par,
+        // no 240/24 = 10/par.
+        assertThat(real.costoPorPar()).isEqualByComparingTo("20");
+        FichaTecnica activa = fichaService.buscarActivaPorModelo(modelo.getIdModelo()).orElseThrow();
+        assertThat(activa.getCostoManoObraEfectivoPorPar()).isEqualByComparingTo("20");
+    }
+
+    @Test
+    @DisplayName("9.17 La mano de obra real solo se aplica a la ficha activa")
+    void costoRealNoSeAplicaAVersionesAnteriores() {
+        Area area = crearArea("Producción");
+        Trabajador trabajador = crearTrabajador(area, "T-015");
+        Modelo modelo = crearModelo("FICHA-VERSIONES");
+        ModalidadPago modalidad = crearModalidad("POR_PAR");
+        UnidadMedida unidad = crearUnidad("Unidad", "und");
+        Material material = crearMaterial(unidad, "MAT-FICHA-VERSIONES", "10");
+        FichaTecnica versionUno = crearFicha(modelo, material, "0.5", "5", "1");
+        Integer idVersionUno = versionUno.getIdFicha();
+
+        fichaService.guardarNuevaVersion(modelo.getIdModelo(), "Versión dos",
+                new BigDecimal("5"), new BigDecimal("1"),
+                List.of(material.getIdMaterial()), List.of(new BigDecimal("0.5")), List.of("PAR"));
+        crearTarifa(trabajador, modelo, modalidad, null, "6", basePar(),
+                CalculoPagoTrabajo.TIPO_TRABAJADOS, CalculoPagoTrabajo.REGLA_FRACCION_EXACTA,
+                "SEMANAL", LocalDate.now().minusDays(1));
+        pagoService.registrarTrabajoPorModelo(trabajador.getIdTrabajador(), modelo.getIdModelo(),
+                null, 12, 12, 12, 0, 0, LocalDate.now(), null);
+
+        FichaTecnica anterior = fichaService.buscarPorId(idVersionUno).orElseThrow();
+        assertThat(anterior.isCostoManoObraRealDisponible()).isFalse();
+        assertThat(anterior.getCostoManoObraEfectivoPorPar()).isEqualByComparingTo("5");
+
+        FichaTecnica activa = fichaService.buscarActivaPorModelo(modelo.getIdModelo()).orElseThrow();
+        assertThat(activa.isCostoManoObraRealDisponible()).isTrue();
+        assertThat(activa.getCostoManoObraEfectivoPorPar()).isEqualByComparingTo("6");
+    }
 }

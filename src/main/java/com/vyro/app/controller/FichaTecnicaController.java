@@ -34,7 +34,6 @@ public class FichaTecnicaController {
                             @RequestParam(required = false) Integer simPares,
                             @RequestParam(required = false) BigDecimal simCantidad,
                             @RequestParam(required = false, defaultValue = "PAR") String simBase,
-                            @RequestParam(required = false) Integer simTallaId,
                             Model model) {
         List<FichaTecnica> fichas = fichaService.listarTodas();
         List<FichaTecnica> fichasActivas = fichaService.listarActivas();
@@ -48,7 +47,7 @@ public class FichaTecnicaController {
         if (simModeloId != null) {
             try {
                 if (simCantidad != null) {
-                    simulacion = fichaService.simularProduccion(simModeloId, simCantidad, simBase, simTallaId);
+                    simulacion = fichaService.simularProduccion(simModeloId, simCantidad, simBase);
                 } else if (simPares != null) {
                     simulacion = fichaService.simularProduccion(simModeloId, simPares);
                 }
@@ -59,7 +58,6 @@ public class FichaTecnicaController {
 
         model.addAttribute("modelos", catalogoService.listarModelosActivos());
         model.addAttribute("materiales", materialService.listarMaterialesActivos());
-        model.addAttribute("tallas", catalogoService.listarTallasActivas());
         model.addAttribute("fichas", fichas);
         model.addAttribute("fichasActivas", fichasActivas);
         model.addAttribute("fichaBase", fichaBase);
@@ -69,7 +67,6 @@ public class FichaTecnicaController {
         model.addAttribute("simPares", simPares != null ? simPares : 100);
         model.addAttribute("simCantidad", simCantidad != null ? simCantidad : BigDecimal.valueOf(12));
         model.addAttribute("simBase", "DOCENA".equalsIgnoreCase(simBase) ? "DOCENA" : "PAR");
-        model.addAttribute("simTallaId", simTallaId);
         return "fichas";
     }
 
@@ -93,18 +90,4 @@ public class FichaTecnicaController {
         return "redirect:/fichas";
     }
 
-    @PostMapping("/{id}/consumo-talla")
-    public String guardarConsumoTalla(@PathVariable Integer id,
-                                      @RequestParam Integer idDetalleFicha,
-                                      @RequestParam Integer idTalla,
-                                      @RequestParam(required = false) BigDecimal consumoPorPar,
-                                      RedirectAttributes ra) {
-        try {
-            fichaService.guardarConsumoTalla(id, idDetalleFicha, idTalla, consumoPorPar);
-            ra.addFlashAttribute("exito", "Consumo por talla actualizado en una nueva versión de la ficha.");
-        } catch (IllegalArgumentException e) {
-            ra.addFlashAttribute("error", e.getMessage());
-        }
-        return "redirect:/fichas";
-    }
 }

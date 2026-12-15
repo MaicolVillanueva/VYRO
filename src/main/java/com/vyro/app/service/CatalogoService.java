@@ -15,7 +15,8 @@ import java.util.*;
 @Service
 public class CatalogoService {
 
-    private static final Set<String> FORMATOS_IMAGEN = Set.of("image/jpeg", "image/png", "image/webp");
+    private static final Set<String> FORMATOS_IMAGEN = Set.of("image/jpeg", "image/jpg", "image/png", "image/webp");
+    private static final long MAX_IMAGEN_BYTES = 5L * 1024 * 1024;
 
     private final ModeloRepository modeloRepo;
     private final TallaRepository tallaRepo;
@@ -529,25 +530,92 @@ public class CatalogoService {
         if (archivo == null || archivo.isEmpty()) {
             return null;
         }
-        String tipo = archivo.getContentType();
-        if (tipo == null || !FORMATOS_IMAGEN.contains(tipo)) {
+        String nombreOriginal = archivo.getOriginalFilename() == null ? "" : archivo.getOriginalFilename();
+        String nombreLimpio = nombreOriginal.replace("\\", "/");
+        if (nombreLimpio.contains("..") || nombreLimpio.contains("/") ) {
+            throw new IllegalArgumentException("El nombre del archivo de imagen no es válido.");
+        }
+        String extensionNombre = extensionSegura(nombreLimpio);
+        String tipo = archivo.getContentType() == null ? "" : archivo.getContentType().toLowerCase(Locale.ROOT);
+        if (!FORMATOS_IMAGEN.contains(tipo)) {
             throw new IllegalArgumentException("Solo se permiten imágenes JPG, PNG o WEBP.");
         }
+        if (archivo.getSize() > MAX_IMAGEN_BYTES) {
+            throw new IllegalArgumentException("La imagen supera el tamaño máximo permitido de 5 MB.");
+        }
         try {
-            Path carpeta = Path.of("uploads", "zapatillas").toAbsolutePath();
-            Files.createDirectories(carpeta);
+            byte[] bytes = archivo.getBytes();
+            String extensionReal = detectarFormatoImagen(bytes);
+            if (extensionReal == null) {
+                throw new IllegalArgumentException("El archivo no es una imagen JPG, PNG o WEBP válida.");
+            }
+            if (!extensionReal.equals(extensionNombre) && !(".jpg".equals(extensionReal) && ".jpeg".equals(extensionNombre))) {
+                // Permitimos solo cuando la extensión declarada coincide con el contenido real.
+                // Para JPEG aceptamos .jpg/.jpeg.
+                throw new IllegalArgumentException("La extensión del archivo no coincide con el contenido real de la imagen.");
+            }
+            if (!tipoCorresponde(tipo, extensionReal)) {
+                throw new IllegalArgumentException("El tipo de imagen declarado no coincide con el contenido real.");
+            }
 
-            String extension = switch (tipo) {
-                case "image/png" -> ".png";
-                case "image/webp" -> ".webp";
-                default -> ".jpg";
-            };
-            String nombreArchivo = UUID.randomUUID() + extension;
-            Files.copy(archivo.getInputStream(), carpeta.resolve(nombreArchivo), StandardCopyOption.REPLACE_EXISTING);
+            Path carpeta = Path.of("uploads", "zapatillas").toAbsolutePath().normalize();
+            Files.createDirectories(carpeta);
+            String nombreArchivo = UUID.randomUUID() + extensionReal;
+            Path destino = carpeta.resolve(nombreArchivo).normalize();
+            if (!destino.startsWith(carpeta)) {
+                throw new IllegalArgumentException("Ruta de imagen no permitida.");
+            }
+            Files.write(destino, bytes, StandardOpenOption.CREATE_NEW);
             return "/uploads/zapatillas/" + nombreArchivo;
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (IOException e) {
             throw new IllegalArgumentException("No se pudo guardar la imagen en el disco.");
         }
+    }
+
+    private String extensionSegura(String nombreArchivo) {
+        int punto = nombreArchivo.lastIndexOf('.');
+        if (punto < 0 || punto == nombreArchivo.length() - 1) {
+            throw new IllegalArgumentException("La imagen debe tener una extensión válida (.jpg, .jpeg, .png, .webp).");
+        }
+        String ext = nombreArchivo.substring(punto).toLowerCase(Locale.ROOT);
+        return switch (ext) {
+            case ".jpg", ".jpeg", ".png", ".webp" -> ext;
+            default -> throw new IllegalArgumentException("Solo se permiten imágenes JPG, PNG o WEBP.");
+        };
+    }
+
+    private boolean tipoCorresponde(String tipo, String extensionReal) {
+        return switch (extensionReal) {
+            case ".png" -> "image/png".equals(tipo);
+            case ".webp" -> "image/webp".equals(tipo);
+            case ".jpg" -> "image/jpeg".equals(tipo) || "image/jpg".equals(tipo);
+            default -> false;
+        };
+    }
+
+    private String detectarFormatoImagen(byte[] bytes) {
+        if (bytes == null || bytes.length < 12) {
+            return null;
+        }
+        // PNG
+        if (bytes.length >= 8
+                && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+                && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A) {
+            return ".png";
+        }
+        // JPEG
+        if (bytes.length >= 3
+                && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return ".jpg";
+        }
+        // WEBP: RIFF????WEBP
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return ".webp";
+        }
+        return null;
     }
 
     private String limpiarHex(String hex) {

@@ -151,55 +151,15 @@ public class FichaTecnicaService {
     }
 
     /**
-     * Agrega o actualiza un consumo especifico por talla. Si el consumo es
-     * nulo o cero, elimina el override y la talla vuelve al consumo general.
-     *
-     * <p>Cambiar el consumo por talla crea una nueva version de la ficha. Las
-     * ordenes de produccion que ya apuntan a la version anterior conservan su
-     * receta historica intacta.</p>
+     * Compatibilidad histórica: el negocio ya no usa consumos diferenciados por
+     * talla para costos. Se conserva el método sin exponerlo en la UI para no
+     * romper compilación de código legado.
      */
     @Transactional
     public void guardarConsumoTalla(Integer idFicha, Integer idDetalleFicha,
                                     Integer idTalla, BigDecimal consumoPorPar) {
-        FichaTecnica ficha = fichaRepo.findById(idFicha)
-                .orElseThrow(() -> new IllegalArgumentException("Ficha técnica no encontrada."));
-        if (!Boolean.TRUE.equals(ficha.getEstado())) {
-            throw new IllegalArgumentException("Solo se puede configurar el consumo de una ficha activa.");
-        }
-        if (idTalla == null) {
-            throw new IllegalArgumentException("Selecciona una talla.");
-        }
-        DetalleFichaTecnica detalleOriginal = ficha.getDetalles().stream()
-                .filter(d -> d.getIdDetalleFicha().equals(idDetalleFicha))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("La línea de material no pertenece a esta ficha."));
-        Talla talla = tallaRepo.findById(idTalla)
-                .orElseThrow(() -> new IllegalArgumentException("Talla no encontrada."));
-
-        FichaTecnica nueva = clonarFichaComoNuevaVersion(ficha,
-                "Nueva versión por ajuste de consumo en talla " + talla.getNombre());
-        DetalleFichaTecnica detalleNuevo = nueva.getDetalles().stream()
-                .filter(d -> d.getMaterial() != null
-                        && d.getMaterial().getIdMaterial().equals(detalleOriginal.getMaterial().getIdMaterial()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException(
-                        "No se pudo clonar la línea de material en la nueva versión de la ficha."));
-
-        if (consumoPorPar == null || consumoPorPar.compareTo(BigDecimal.ZERO) <= 0) {
-            detalleNuevo.getConsumosPorTalla().removeIf(c -> c.getTalla() != null
-                    && c.getTalla().getIdTalla().equals(idTalla));
-            fichaRepo.save(nueva);
-            return;
-        }
-
-        ConsumoFichaTalla consumo = detalleNuevo.getConsumosPorTalla().stream()
-                .filter(c -> c.getTalla() != null && c.getTalla().getIdTalla().equals(idTalla))
-                .findFirst()
-                .orElseGet(ConsumoFichaTalla::new);
-        consumo.setTalla(talla);
-        consumo.setConsumoPorPar(consumoPorPar.setScale(CalculadoraConsumo.ESCALA_CANTIDAD, RoundingMode.HALF_UP));
-        detalleNuevo.agregarConsumoTalla(consumo);
-        fichaRepo.save(nueva);
+        throw new IllegalArgumentException(
+                "Los costos se calculan de forma uniforme por docena. No se permiten consumos por talla.");
     }
 
     private FichaTecnica clonarFichaComoNuevaVersion(FichaTecnica actual, String observacion) {
@@ -244,9 +204,14 @@ public class FichaTecnicaService {
             throw new IllegalArgumentException("La cantidad de pares a simular debe ser mayor a cero.");
         }
         return simularProduccion(idModelo, BigDecimal.valueOf(paresObjetivo),
-                CalculadoraConsumo.BASE_PAR, null);
+                CalculadoraConsumo.BASE_PAR);
     }
 
+    /**
+     * Simula materiales y costos usando la ficha activa del modelo. La regla de
+     * negocio calcula costos de forma uniforme por docena/par promedio; la talla
+     * no altera consumos ni costos.
+     */
     @Transactional(readOnly = true)
     public ResultadoSimulacion simularProduccion(Integer idModelo, BigDecimal cantidad, String base) {
         return simularProduccion(idModelo, cantidad, base, null);
@@ -283,15 +248,8 @@ public class FichaTecnicaService {
 
         FichaTecnica ficha = buscarActivaPorModelo(idModelo)
                 .orElseThrow(() -> new IllegalArgumentException("Ese modelo aún no tiene una ficha técnica activa."));
-        Talla talla = idTalla == null ? null : tallaRepo.findById(idTalla)
-                .orElseThrow(() -> new IllegalArgumentException("Talla no encontrada."));
-
-        boolean usaSupuestoDeTallas = talla == null && ficha.getDetalles().stream()
-                .anyMatch(det -> !det.getConsumosPorTalla().isEmpty());
-        String advertenciaTallas = usaSupuestoDeTallas
-                ? "La ficha tiene consumos específicos por talla. La simulación usa el consumo general "
-                  + "porque no se seleccionó una talla."
-                : null;
+        // La talla se conserva solo como referencia operativa; no modifica costos.
+        Talla talla = null;
 
         List<LineaSimulacion> lineas = new ArrayList<>();
         int maxParesPosibles = Integer.MAX_VALUE;
@@ -300,7 +258,7 @@ public class FichaTecnicaService {
         String materialLimitanteDocenas = null;
 
         for (DetalleFichaTecnica det : ficha.getDetalles()) {
-            BigDecimal requerido = det.getConsumoRequeridoPorTalla(paresObjetivo, talla);
+            BigDecimal requerido = det.getConsumoRequerido(paresObjetivo);
             BigDecimal disponible = inventarioMaterialRepo.findByMaterialIdMaterial(det.getMaterial().getIdMaterial())
                     .map(InventarioMaterial::getStockActual)
                     .orElse(BigDecimal.ZERO);
@@ -310,7 +268,7 @@ public class FichaTecnicaService {
                 faltante = BigDecimal.ZERO;
             }
 
-            BigDecimal consumoPorPar = det.getConsumoPorPar(talla);
+            BigDecimal consumoPorPar = det.getConsumoPorPar();
             int paresConMaterial = CalculadoraConsumo.paresMaximosConConsumoPorPar(disponible, consumoPorPar);
             int docenasConMaterial = CalculadoraConsumo.docenasCompletasConConsumoPorPar(disponible, consumoPorPar);
             BigDecimal sobrante = CalculadoraConsumo.sobranteTrasDocenasConConsumoPorPar(
@@ -330,22 +288,22 @@ public class FichaTecnicaService {
                     det.getCantidadOriginal(),
                     det.getBaseConsumo(),
                     consumoPorPar,
-                    det.getConsumoPorDocena(talla),
+                    det.getConsumoPorDocena(),
                     requerido,
                     disponible,
                     faltante,
                     paresConMaterial,
                     docenasConMaterial,
                     sobrante,
-                    det.getCostoPorPar(talla),
-                    det.getCostoPorDocena(talla)
+                    det.getCostoPorPar(),
+                    det.getCostoPorDocena()
             ));
         }
 
         if (maxParesPosibles == Integer.MAX_VALUE) maxParesPosibles = 0;
         if (maxDocenasCompletas == Integer.MAX_VALUE) maxDocenasCompletas = 0;
 
-        BigDecimal costoMateriales = ficha.getCostoMaterialesPorPar(talla)
+        BigDecimal costoMateriales = ficha.getCostoMaterialesPorPar()
                 .multiply(BigDecimal.valueOf(paresObjetivo))
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal costoManoObra = ficha.getCostoManoObraEfectivoPorPar()
@@ -372,7 +330,7 @@ public class FichaTecnicaService {
                 otrosGastos,
                 costoTotal,
                 lineas,
-                advertenciaTallas,
+                null,
                 talla
         );
     }

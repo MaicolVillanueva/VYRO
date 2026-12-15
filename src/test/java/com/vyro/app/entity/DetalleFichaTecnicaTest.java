@@ -24,8 +24,8 @@ class DetalleFichaTecnicaTest {
     }
 
     @Test
-    @DisplayName("12. El consumo especifico por talla reemplaza solo esa talla")
-    void consumoTallaReemplazaSoloEsaTalla() {
+    @DisplayName("12. Una excepción histórica por talla no modifica el costo/consumo general")
+    void consumoTallaNoModificaCostoGeneral() {
         Talla talla = new Talla();
         talla.setNombre("40");
         talla.setOrden(1);
@@ -38,10 +38,12 @@ class DetalleFichaTecnicaTest {
         override.setConsumoPorPar(new BigDecimal("0.75"));
         detalle.agregarConsumoTalla(override);
 
-        assertThat(detalle.getConsumoPorPar(talla)).isEqualByComparingTo("0.75");
-        assertThat(detalle.getConsumoRequeridoPorTalla(12, talla)).isEqualByComparingTo("9.00000000");
+        // Regla de negocio: la talla no altera el costo/consumo promedio.
+        assertThat(detalle.getConsumoPorPar(talla)).isEqualByComparingTo("0.25000000");
+        assertThat(detalle.getConsumoRequeridoPorTalla(12, talla)).isEqualByComparingTo("3.00000000");
         assertThat(detalle.getConsumoRequeridoPorTalla(12, null)).isEqualByComparingTo("3.00000000");
-        assertThat(detalle.getCostoPorPar(talla)).isEqualByComparingTo("7.50000000");
+        assertThat(detalle.getCostoPorPar(talla)).isEqualByComparingTo("2.50000000");
+        assertThat(detalle.getCostoPorDocena(talla)).isEqualByComparingTo("30.00000000");
     }
 
     @Test

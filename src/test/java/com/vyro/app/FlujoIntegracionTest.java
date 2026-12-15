@@ -288,8 +288,8 @@ class FlujoIntegracionTest {
     }
 
     @Test
-    @DisplayName("17. Cambiar consumo por talla versiona la ficha y conserva la receta historica")
-    void cambioConsumoTallaVersionaFichaYConservaHistorica() {
+    @DisplayName("17. El consumo por talla no se permite y la simulación usa costo uniforme")
+    void consumoPorTallaNoAfectaCostosYSeRechaza() {
         Usuario usuario = crearUsuario();
         UnidadMedida unidad = crearUnidad();
         Material material = crearMaterial(unidad);
@@ -306,26 +306,29 @@ class FlujoIntegracionTest {
                 .orElseThrow();
         Integer idDetalle = v1.getDetalles().get(0).getIdDetalleFicha();
 
-        fichaService.guardarConsumoTalla(v1.getIdFicha(), idDetalle, talla.getIdTalla(), new BigDecimal("0.8"));
+        assertThatThrownBy(() -> fichaService.guardarConsumoTalla(
+                v1.getIdFicha(), idDetalle, talla.getIdTalla(), new BigDecimal("0.8")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("uniforme");
 
-        FichaTecnica v2 = fichaRepo
+        // La ficha no debe versionarse ni cambiar por el intento rechazado.
+        FichaTecnica activa = fichaRepo
                 .findFirstByModeloIdModeloAndEstadoTrueOrderByVersionDesc(modelo.getIdModelo())
                 .orElseThrow();
-        assertThat(v2.getVersion()).isEqualTo(v1.getVersion() + 1);
-        assertThat(v2.getIdFicha()).isNotEqualTo(v1.getIdFicha());
-        assertThat(v2.getDetalles().get(0).getConsumoPorPar(talla)).isEqualByComparingTo("0.8");
-
-        FichaTecnica v1Recargada = fichaRepo.findById(v1.getIdFicha()).orElseThrow();
-        assertThat(v1Recargada.getEstado()).isFalse();
-        assertThat(v1Recargada.getDetalles().get(0).getConsumosPorTalla()).isEmpty();
+        assertThat(activa.getIdFicha()).isEqualTo(v1.getIdFicha());
+        assertThat(activa.getVersion()).isEqualTo(v1.getVersion());
 
         FichaTecnicaService.ResultadoSimulacion porTalla = fichaService.simularProduccion(
                 modelo.getIdModelo(), new BigDecimal("12"), "PAR", talla.getIdTalla());
-        assertThat(porTalla.lineas().get(0).consumoPorPar()).isEqualByComparingTo("0.8");
-
         FichaTecnicaService.ResultadoSimulacion general = fichaService.simularProduccion(
                 modelo.getIdModelo(), new BigDecimal("12"), "PAR", null);
-        assertThat(general.advertenciaTallas()).isNotNull();
+
+        // Talla no modifica consumo/costo: mismo resultado.
+        assertThat(porTalla.lineas().get(0).consumoPorPar())
+                .isEqualByComparingTo(general.lineas().get(0).consumoPorPar());
+        assertThat(porTalla.costoMaterialesEstimado()).isEqualByComparingTo(general.costoMaterialesEstimado());
+        assertThat(porTalla.costoTotalEstimado()).isEqualByComparingTo(general.costoTotalEstimado());
+        assertThat(porTalla.lineas().get(0).consumoPorPar()).isEqualByComparingTo("0.50000000");
         assertThat(usuario.getIdUsuario()).isNotNull();
     }
 

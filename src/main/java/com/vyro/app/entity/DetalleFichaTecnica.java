@@ -54,16 +54,16 @@ public class DetalleFichaTecnica {
         return CalculadoraConsumo.porDocena(cantidadOriginal, getBaseConsumo());
     }
 
+    /**
+     * Regla de negocio: el consumo/costo es uniforme por docena. La talla no
+     * modifica el costo promedio ni el consumo general.
+     */
     public BigDecimal getConsumoPorPar(Talla talla) {
-        return buscarConsumoTalla(talla)
-                .map(ConsumoFichaTalla::getConsumoPorPar)
-                .orElse(getConsumoPorPar());
+        return getConsumoPorPar();
     }
 
     public BigDecimal getConsumoPorDocena(Talla talla) {
-        BigDecimal porPar = getConsumoPorPar(talla);
-        return porPar.multiply(CalculadoraConsumo.PARES_POR_DOCENA)
-                .setScale(CalculadoraConsumo.ESCALA_CANTIDAD, RoundingMode.HALF_UP);
+        return getConsumoPorDocena();
     }
 
     public BigDecimal getConsumoRequerido(int pares) {
@@ -71,25 +71,12 @@ public class DetalleFichaTecnica {
     }
 
     public BigDecimal getConsumoRequeridoPorTalla(int pares, Talla talla) {
-        return buscarConsumoTalla(talla)
-                .map(consumo -> consumo.getConsumoPorPar()
-                        .multiply(BigDecimal.valueOf(Math.max(pares, 0)))
-                        .setScale(CalculadoraConsumo.ESCALA_CANTIDAD, RoundingMode.HALF_UP))
-                .orElseGet(() -> getConsumoRequerido(pares));
+        return getConsumoRequerido(pares);
     }
 
     public BigDecimal getCostoPorPar() {
-        return getCostoPorPar(null);
-    }
-
-    public BigDecimal getCostoPorPar(Talla talla) {
         if (material == null || material.getCostoPromedio() == null) {
             return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
-        }
-        if (buscarConsumoTalla(talla).isPresent()) {
-            // El consumo por talla ya está expresado por par.
-            return getConsumoPorPar(talla).multiply(material.getCostoPromedio())
-                    .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
         }
         // Se multiplica la cantidad original por el costo y recién al final se
         // divide entre 12. Así no se redondea el consumo por par antes del
@@ -103,6 +90,10 @@ public class DetalleFichaTecnica {
         return costoTotal.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
     }
 
+    public BigDecimal getCostoPorPar(Talla talla) {
+        return getCostoPorPar();
+    }
+
     public BigDecimal getCostoPorDocena() {
         if (material == null || material.getCostoPromedio() == null) {
             return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
@@ -112,21 +103,7 @@ public class DetalleFichaTecnica {
     }
 
     public BigDecimal getCostoPorDocena(Talla talla) {
-        if (material == null || material.getCostoPromedio() == null) {
-            return BigDecimal.ZERO.setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
-        }
-        if (buscarConsumoTalla(talla).isPresent()) {
-            return getConsumoPorPar(talla)
-                    .multiply(CalculadoraConsumo.PARES_POR_DOCENA)
-                    .multiply(material.getCostoPromedio())
-                    .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
-        }
-        BigDecimal cantidadDocena = CalculadoraConsumo.BASE_DOCENA.equals(
-                CalculadoraConsumo.normalizarBase(baseConsumo))
-                ? cantidadOriginal
-                : cantidadOriginal.multiply(CalculadoraConsumo.PARES_POR_DOCENA);
-        return cantidadDocena.multiply(material.getCostoPromedio())
-                .setScale(CalculadoraConsumo.ESCALA_COSTO, RoundingMode.HALF_UP);
+        return getCostoPorDocena();
     }
 
     public boolean tieneConsumoTalla(Talla talla) {

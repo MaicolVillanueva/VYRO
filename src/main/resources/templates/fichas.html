@@ -359,7 +359,6 @@
                                                     <th class="text-end">Costo unit.</th>
                                                     <th class="text-end">Costo por par</th>
                                                     <th class="text-end">Costo por docena</th>
-                                                    <th>Excepción por talla</th>
                                                 </tr>
                                                 </thead>
                                                 <tbody>
@@ -383,23 +382,6 @@
                                                     <td class="text-end small fw-bold text-warning"
                                                         th:title="${#numbers.formatDecimal(det.costoPorDocena, 1, 8)}"
                                                         th:text="${'S/ ' + #numbers.formatDecimal(det.costoPorDocena, 1, 2)}"></td>
-                                                    <td>
-                                                        <form th:if="${ft.estado}" th:action="@{/fichas/{id}/consumo-talla(id=${ft.idFicha})}"
-                                                              method="post" class="d-flex gap-1 align-items-center">
-                                                            <input type="hidden" name="idDetalleFicha" th:value="${det.idDetalleFicha}">
-                                                            <select name="idTalla" class="form-select form-select-sm" style="min-width: 72px;" required>
-                                                                <option value="">Talla</option>
-                                                                <option th:each="t : ${tallas}" th:value="${t.idTalla}" th:text="${t.nombre}"></option>
-                                                            </select>
-                                                            <input type="number" step="0.00000001" min="0.00000001" name="consumoPorPar"
-                                                                   class="form-control form-control-sm" style="width: 92px;" placeholder="0" required>
-                                                            <button class="btn btn-outline-info btn-sm py-0 px-2" title="Guardar consumo específico">+</button>
-                                                        </form>
-                                                        <div class="small text-secondary mt-1" th:if="${!#lists.isEmpty(det.consumosPorTalla)}">
-                                                            <span th:each="ct : ${det.consumosPorTalla}" class="badge bg-info bg-opacity-25 text-info me-1"
-                                                                  th:text="${ct.talla.nombre + ': ' + #numbers.formatDecimal(ct.consumoPorPar, 1, 8)}"></span>
-                                                        </div>
-                                                    </td>
                                                 </tr>
                                                 </tbody>
                                             </table>
@@ -451,14 +433,7 @@
                                     </select>
                                 </div>
                                 <div class="col-md-2">
-                                    <label class="form-label small">Talla (opcional)</label>
-                                    <select name="simTallaId" class="form-select form-select-sm">
-                                        <option value="">Consumo general</option>
-                                        <option th:each="t : ${tallas}"
-                                                th:value="${t.idTalla}"
-                                                th:selected="${simTallaId != null and simTallaId == t.idTalla}"
-                                                th:text="${t.nombre}"></option>
-                                    </select>
+                                    <div class="form-text mt-4">Costo uniforme por docena.</div>
                                 </div>
                                 <div class="col-md-2">
                                     <button type="submit" class="btn btn-primary btn-sm w-100">
@@ -473,16 +448,6 @@
 
                     <!-- RESULTADO DE LA CALCULADORA -->
                     <div th:if="${simulacion != null}" class="sf-stagger">
-                        <div th:if="${simulacion.advertenciaTallas != null}"
-                             class="alert alert-warning d-flex align-items-start gap-2 py-2">
-                            <i class="bi bi-info-circle-fill mt-1"></i>
-                            <div>
-                                <span th:text="${simulacion.advertenciaTallas}"></span>
-                                <span th:if="${simulacion.tallaSimulada != null}" class="d-block small">
-                                    Talla simulada: <strong th:text="${simulacion.tallaSimulada.nombre}"></strong>.
-                                </span>
-                            </div>
-                        </div>
                         <!-- Veredicto -->
                         <div class="p-3 px-4 rounded-4 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-3 border"
                              th:classappend="${simulacion.completo ? 'border-success border-opacity-50 bg-success bg-opacity-10' : 'border-warning border-opacity-50 bg-warning bg-opacity-10'}">

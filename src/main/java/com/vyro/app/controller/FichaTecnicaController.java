@@ -95,19 +95,40 @@ public class FichaTecnicaController {
         return "redirect:/fichas";
     }
 
-    private BigDecimal resolverCostoPorPar(BigDecimal porDocena, BigDecimal porPar, String campo) {
-        BigDecimal docena = porDocena != null ? porDocena : BigDecimal.ZERO;
-        BigDecimal par = porPar != null ? porPar : BigDecimal.ZERO;
-        if (porDocena != null && porPar != null && porDocena.compareTo(BigDecimal.ZERO) > 0 && porPar.compareTo(BigDecimal.ZERO) > 0) {
+    BigDecimal resolverCostoPorPar(BigDecimal porDocena, BigDecimal porPar, String campo) {
+        if (porDocena != null && porDocena.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("El costo de " + campo + " por docena no puede ser negativo.");
+        }
+        if (porPar != null && porPar.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("El costo de " + campo + " por par no puede ser negativo.");
+        }
+
+        boolean docenaPresente = porDocena != null;
+        boolean parPresente = porPar != null;
+        BigDecimal docena = docenaPresente ? porDocena : BigDecimal.ZERO;
+        BigDecimal par = parPresente ? porPar : BigDecimal.ZERO;
+
+        // Ambos presentes: deben ser coherentes (docena/12 == par).
+        if (docenaPresente && parPresente) {
             BigDecimal esperado = docena.divide(new BigDecimal("12"), 8, java.math.RoundingMode.HALF_UP);
             if (esperado.subtract(par).abs().compareTo(new BigDecimal("0.01")) > 0) {
                 throw new IllegalArgumentException("El costo de " + campo + " por par no coincide con el valor por docena.");
             }
+            // Fuente principal: docena.
+            return esperado;
         }
-        if (porDocena != null) {
+
+        // Solo docena: calcular par.
+        if (docenaPresente) {
             return docena.divide(new BigDecimal("12"), 8, java.math.RoundingMode.HALF_UP);
         }
-        return par;
+
+        // Solo par (compatibilidad con registros/formularios antiguos): aceptar.
+        if (parPresente) {
+            return par;
+        }
+
+        return BigDecimal.ZERO;
     }
 
 }

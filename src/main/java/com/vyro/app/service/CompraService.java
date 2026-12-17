@@ -118,7 +118,7 @@ public class CompraService {
 
     @Transactional
     public void cambiarEstadoManual(Integer idOrdenCompra, String nuevoEstado) {
-        OrdenCompra orden = ordenRepo.findById(idOrdenCompra)
+        OrdenCompra orden = ordenRepo.findByIdForUpdate(idOrdenCompra)
                 .orElseThrow(() -> new IllegalArgumentException("Orden de compra no encontrada."));
         String estadoLimpio = nuevoEstado.trim().toUpperCase();
 
@@ -140,7 +140,7 @@ public class CompraService {
     public void registrarRecepcion(Integer idOrdenCompra, String numeroDocumento, String observacion,
                                    List<Integer> detalleIds, List<String> cantidadesTexto,
                                    String nombreUsuario) {
-        OrdenCompra orden = ordenRepo.findById(idOrdenCompra)
+        OrdenCompra orden = ordenRepo.findByIdForUpdate(idOrdenCompra)
                 .orElseThrow(() -> new IllegalArgumentException("Orden de compra no encontrada."));
 
         if (!orden.isPuedeRecibir()) {
@@ -148,6 +148,10 @@ public class CompraService {
         }
         if (detalleIds == null || detalleIds.isEmpty()) {
             throw new IllegalArgumentException("No se enviaron líneas para recibir.");
+        }
+        java.util.Set<Integer> idsUnicos = new java.util.HashSet<>(detalleIds);
+        if (idsUnicos.size() != detalleIds.size()) {
+            throw new IllegalArgumentException("La recepción contiene líneas duplicadas.");
         }
 
         Usuario usuario = usuarioRepo.findByNombreUsuarioOrCorreo(nombreUsuario, nombreUsuario)
@@ -161,8 +165,20 @@ public class CompraService {
 
         int lineasRecibidas = 0;
 
-        for (int i = 0; i < detalleIds.size(); i++) {
-            String valorTexto = (cantidadesTexto != null && i < cantidadesTexto.size()) ? cantidadesTexto.get(i) : "";
+        // Orden determinista por id de material para reducir riesgo de interbloqueos.
+        java.util.List<Integer> indices = new java.util.ArrayList<>();
+        for (int i = 0; i < detalleIds.size(); i++) indices.add(i);
+        indices.sort((a, b) -> {
+            Integer da = detalleIds.get(a);
+            Integer db = detalleIds.get(b);
+            Integer ma = detalleRepo.findById(da).map(d -> d.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
+            Integer mb = detalleRepo.findById(db).map(d -> d.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
+            int cmp = ma.compareTo(mb);
+            return cmp != 0 ? cmp : da.compareTo(db);
+        });
+
+        for (int idx : indices) {
+            String valorTexto = (cantidadesTexto != null && idx < cantidadesTexto.size()) ? cantidadesTexto.get(idx) : "";
             BigDecimal cantRecibir = parseCantidad(valorTexto);
 
             if (cantRecibir.compareTo(BigDecimal.ZERO) == 0) {
@@ -172,7 +188,7 @@ public class CompraService {
                 throw new IllegalArgumentException("Las cantidades recibidas no pueden ser negativas.");
             }
 
-            DetalleOrdenCompra detalle = detalleRepo.findById(detalleIds.get(i))
+            DetalleOrdenCompra detalle = detalleRepo.findById(detalleIds.get(idx))
                     .orElseThrow(() -> new IllegalArgumentException("Línea de compra no encontrada."));
             if (!detalle.getOrdenCompra().getIdOrdenCompra().equals(idOrdenCompra)) {
                 throw new IllegalArgumentException("La línea no corresponde a esta orden de compra.");
@@ -234,9 +250,10 @@ public class CompraService {
         if (precioCompra == null || precioCompra.compareTo(BigDecimal.ZERO) <= 0) {
             return;
         }
-        InventarioMaterial inv = inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial())
+        // Bloquea inventario para leer stock consistente antes de recalcular el promedio.
+        InventarioMaterial inv = inventarioMaterialRepo.findByMaterialIdMaterialForUpdate(material.getIdMaterial())
                 .orElse(null);
-        BigDecimal stockAnterior = (inv != null) ? inv.getStockActual() : BigDecimal.ZERO;
+        BigDecimal stockAnterior = (inv != null && inv.getStockActual() != null) ? inv.getStockActual() : BigDecimal.ZERO;
         BigDecimal costoAnterior = material.getCostoPromedio() != null ? material.getCostoPromedio() : BigDecimal.ZERO;
 
         BigDecimal nuevoCosto = CostoPromedioCalculator.calcular(

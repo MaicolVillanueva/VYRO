@@ -409,14 +409,30 @@ public class ProduccionService {
         if (consumoIds == null || consumoIds.isEmpty()) {
             throw new IllegalArgumentException("No se enviaron líneas de consumo para confirmar.");
         }
+        java.util.Set<Long> idsUnicos = new java.util.HashSet<>(consumoIds);
+        if (idsUnicos.size() != consumoIds.size()) {
+            throw new IllegalArgumentException("La confirmación contiene líneas de consumo duplicadas.");
+        }
 
         Usuario usuario = buscarUsuario(nombreUsuario);
-        for (int i = 0; i < consumoIds.size(); i++) {
-            Long idConsumo = consumoIds.get(i);
-            BigDecimal real = (cantidadesReales != null && i < cantidadesReales.size())
-                    ? cantidadesReales.get(i) : null;
-            BigDecimal merma = (mermas != null && i < mermas.size())
-                    ? mermas.get(i) : BigDecimal.ZERO;
+        // Orden determinista para reducir riesgo de interbloqueos al tocar inventario.
+        java.util.List<Integer> indices = new java.util.ArrayList<>();
+        for (int i = 0; i < consumoIds.size(); i++) indices.add(i);
+        indices.sort((a, b) -> {
+            Long ca = consumoIds.get(a);
+            Long cb = consumoIds.get(b);
+            Integer ma = consumoRepo.findById(ca).map(x -> x.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
+            Integer mb = consumoRepo.findById(cb).map(x -> x.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
+            int cmp = ma.compareTo(mb);
+            return cmp != 0 ? cmp : ca.compareTo(cb);
+        });
+
+        for (int idx : indices) {
+            Long idConsumo = consumoIds.get(idx);
+            BigDecimal real = (cantidadesReales != null && idx < cantidadesReales.size())
+                    ? cantidadesReales.get(idx) : null;
+            BigDecimal merma = (mermas != null && idx < mermas.size())
+                    ? mermas.get(idx) : BigDecimal.ZERO;
 
             if (idConsumo == null || real == null || merma == null) {
                 throw new IllegalArgumentException("Completa el consumo real y la merma de todas las líneas.");
@@ -425,7 +441,7 @@ public class ProduccionService {
                 throw new IllegalArgumentException("El consumo real y la merma no pueden ser negativos.");
             }
 
-            ConsumoMaterialLote consumo = consumoRepo.findById(idConsumo)
+            ConsumoMaterialLote consumo = consumoRepo.findByIdForUpdate(idConsumo)
                     .orElseThrow(() -> new IllegalArgumentException("Línea de consumo no encontrada."));
             if (!consumo.getLote().getIdLote().equals(idLote)) {
                 throw new IllegalArgumentException("La línea de consumo no pertenece a este lote.");

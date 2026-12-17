@@ -44,13 +44,24 @@ public class FichaTecnicaController {
 
         FichaTecnicaService.ResultadoSimulacion simulacion = null;
         String errorSimulacion = null;
-        if (simModeloId != null) {
+        String baseNormalizada = "DOCENA".equalsIgnoreCase(simBase) ? "DOCENA" : "PAR";
+        BigDecimal cantidadFormulario = simCantidad;
+        boolean ejecutarSimulacion = simCantidad != null;
+
+        if (cantidadFormulario == null && simPares != null) {
+            // Compatibilidad con enlaces antiguos: simPares se interpreta como pares.
+            cantidadFormulario = BigDecimal.valueOf(simPares);
+            baseNormalizada = "PAR";
+            ejecutarSimulacion = true;
+        }
+        if (cantidadFormulario == null) {
+            cantidadFormulario = BigDecimal.valueOf(12);
+            baseNormalizada = "PAR";
+        }
+
+        if (simModeloId != null && ejecutarSimulacion) {
             try {
-                if (simCantidad != null) {
-                    simulacion = fichaService.simularProduccion(simModeloId, simCantidad, simBase);
-                } else if (simPares != null) {
-                    simulacion = fichaService.simularProduccion(simModeloId, simPares);
-                }
+                simulacion = fichaService.simularProduccion(simModeloId, cantidadFormulario, baseNormalizada);
             } catch (IllegalArgumentException e) {
                 errorSimulacion = e.getMessage();
             }
@@ -65,8 +76,8 @@ public class FichaTecnicaController {
         model.addAttribute("errorSimulacion", errorSimulacion);
         model.addAttribute("simModeloId", simModeloId);
         model.addAttribute("simPares", simPares != null ? simPares : 100);
-        model.addAttribute("simCantidad", simCantidad != null ? simCantidad : BigDecimal.valueOf(12));
-        model.addAttribute("simBase", "DOCENA".equalsIgnoreCase(simBase) ? "DOCENA" : "PAR");
+        model.addAttribute("simCantidad", cantidadFormulario);
+        model.addAttribute("simBase", baseNormalizada);
         return "fichas";
     }
 

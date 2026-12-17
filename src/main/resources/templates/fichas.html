@@ -42,7 +42,7 @@
                 <div class="d-flex align-items-center flex-wrap gap-2 flex-grow-1 justify-content-end">
                     <div class="sf-orders-search">
                         <i class="bi bi-search"></i>
-                        <input type="text" id="buscarReceta" placeholder="Buscar por modelo, código o descripción..." class="form-control form-control-sm bg-dark border-secondary text-white ps-5">
+                        <input type="text" id="buscarReceta" placeholder="Buscar por modelo, código o descripción..." class="form-control form-control-sm bg-dark border-secondary text-white ps-5" oninput="filtrarRecetas()">
                     </div>
 
                     <button type="button" class="btn btn-success px-3 d-flex align-items-center gap-2"
@@ -160,10 +160,9 @@
                                     </select>
                                 </div>
 
-                               <div class="mb-3">
-    <div class="sf-filter-title">Costo por par (S/)</div>
-
-    <div class="row g-2">
+                                <div class="mb-3">
+                                    <div class="sf-filter-title">Costo por par (S/)</div>
+                                    <div class="row g-2">
         <div class="col-6">
             <input type="number"
                    id="recCostoMin"
@@ -220,7 +219,7 @@
                                      th:classappend="${!ft.estado ? 'opacity-50' : ''}"
                                      th:attr="data-est=${ft.estado ? 'ACTIVA' : 'HISTORICA'},
                                               data-modelo=${ft.modelo.idModelo},
-                                              data-costo=${ft.costoMaterialesPorPar},
+                                              data-costo=${ft.costoFabricacionEfectivoPorPar},
                                               data-margen=${ft.margenBrutoEstimado},
                                               data-idx=${stat.index}">
 
@@ -474,16 +473,16 @@
                                    th:classappend="${simulacion.completo ? 'bi-check-circle-fill text-success' : 'bi-exclamation-triangle-fill text-warning'}"></i>
                                 <div>
                                     <!-- Resultado cuando hay materiales suficientes -->
-<div class="fw-bold fs-6"
-     th:if="${simulacion.completo}"
-     th:text="${'✓ Tienes stock completo para fabricar los ' + simulacion.docenas + ' lote(s) (' + simulacion.pares + ' pares).'}">
-</div>
+                                    <div class="fw-bold fs-6"
+                                         th:if="${simulacion.completo}"
+                                         th:text="${'Tienes stock completo para fabricar ' + simulacion.paresObjetivo + ' pares solicitados.'}">
+                                    </div>
 
-<!-- Resultado cuando faltan materiales -->
-<div class="fw-bold fs-6"
-     th:unless="${simulacion.completo}"
-     th:text="${'Stock parcial: hoy puedes fabricar hasta ' + simulacion.maxParesPosibles + ' de ' + simulacion.paresObjetivo + ' pares'}">
-</div>
+                                    <!-- Resultado cuando faltan materiales -->
+                                    <div class="fw-bold fs-6"
+                                         th:unless="${simulacion.completo}"
+                                         th:text="${'Stock parcial: puedes fabricar ' + simulacion.maxParesPosibles + ' de ' + simulacion.paresObjetivo + ' pares solicitados.'}">
+                                    </div>
                                     <div class="small text-secondary">
                                         Modelo: <strong class="text-light" th:text="${simulacion.ficha.modelo.nombre}"></strong>
                                         <span th:if="${!simulacion.completo and simulacion.materialLimitante != null}">
@@ -526,7 +525,7 @@
                             <div class="col-md-4">
                                 <div class="card">
                                     <div class="card-body">
-                                        <div class="small text-secondary">Costo de materiales del lote</div>
+                                        <div class="small text-secondary">Costo de materiales (lote solicitado)</div>
                                         <div class="fs-5 fw-bold text-warning"
                                              th:text="${'S/ ' + #numbers.formatDecimal(simulacion.costoMaterialesEstimado, 1, 2)}"></div>
                                         <div class="small text-secondary"
@@ -537,16 +536,18 @@
                             <div class="col-md-4">
                                 <div class="card">
                                     <div class="card-body">
-                                        <div class="small text-secondary">Mano de obra + otros gastos (docena)</div>
+                                        <div class="small text-secondary">Mano de obra + otros gastos (lote solicitado)</div>
                                         <div class="fs-5 fw-bold text-info"
                                              th:text="${'S/ ' + #numbers.formatDecimal(simulacion.costoManoObraEstimado + simulacion.otrosGastosEstimados, 1, 2)}"></div>
+                                        <div class="small text-secondary"
+                                             th:text="${'Referencia receta: S/ ' + #numbers.formatDecimal(simulacion.ficha.costoManoObraEfectivoPorPar + simulacion.ficha.otrosGastosPorPar, 1, 2) + ' / par · S/ ' + #numbers.formatDecimal(simulacion.ficha.costoManoObraEfectivoPorDocena + simulacion.ficha.otrosGastosPorDocena, 1, 2) + ' / docena'}"></div>
                                     </div>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <div class="card">
                                     <div class="card-body">
-                                        <div class="small text-secondary">Costo total de fabricación</div>
+                                        <div class="small text-secondary">Costo total de fabricación (lote solicitado)</div>
                                         <div class="fs-4 fw-bold text-warning"
                                              th:text="${'S/ ' + #numbers.formatDecimal(simulacion.costoTotalEstimado, 1, 2)}"></div>
                                         <div class="small text-secondary"

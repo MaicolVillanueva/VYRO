@@ -1,7 +1,5 @@
 package com.vyro.app;
 
-import com.vyro.app.entity.FichaTecnica;
-import com.vyro.app.entity.InventarioMaterial;
 import com.vyro.app.entity.Material;
 import com.vyro.app.entity.Modelo;
 import com.vyro.app.entity.UnidadMedida;
@@ -16,7 +14,6 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 

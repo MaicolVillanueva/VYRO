@@ -225,7 +225,7 @@ public class MaterialService {
         }
         BigDecimal cantidadMovimiento = cantidad.setScale(8, java.math.RoundingMode.HALF_UP);
 
-        InventarioMaterial inv = inventarioRepo.findByMaterialIdMaterial(idMaterial)
+        InventarioMaterial inv = inventarioRepo.findByMaterialIdMaterialForUpdate(idMaterial)
                 .orElseThrow(() -> new IllegalArgumentException("Inventario no encontrado para ese material."));
 
         Usuario usuario = usuarioRepo.findByNombreUsuarioOrCorreo(nombreUsuario, nombreUsuario)

@@ -12,6 +12,8 @@ import java.util.Optional;
 public interface ConsumoMaterialLoteRepository extends JpaRepository<ConsumoMaterialLote, Long> {
     List<ConsumoMaterialLote> findByLoteIdLoteOrderByIdConsumoAsc(Integer idLote);
 
+    boolean existsByMaterialIdMaterial(Integer idMaterial);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM ConsumoMaterialLote c WHERE c.idConsumo = :id")
     Optional<ConsumoMaterialLote> findByIdForUpdate(@Param("id") Long id);

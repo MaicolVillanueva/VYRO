@@ -46,12 +46,11 @@ class ConcurrenciaOperacionCriticaTest {
     @Autowired private LoteProduccionRepository loteRepo;
     @Autowired private DetalleOrdenProduccionRepository detalleOpRepo;
     @Autowired private OrdenProduccionRepository ordenProduccionRepo;
+    @Autowired private FichaTecnicaRepository fichaRepo;
     @Autowired private ProductoVarianteRepository varianteRepo;
     @Autowired private ModeloRepository modeloRepo;
     @Autowired private TallaRepository tallaRepo;
     @Autowired private ColorRepository colorRepo;
-    @Autowired private MarcaRepository marcaRepo;
-    @Autowired private CategoriaRepository categoriaRepo;
     @Autowired private PlatformTransactionManager txManager;
 
     @BeforeEach
@@ -61,6 +60,11 @@ class ConcurrenciaOperacionCriticaTest {
             loteRepo.deleteAll();
             detalleOpRepo.deleteAll();
             ordenProduccionRepo.deleteAll();
+            fichaRepo.deleteAll();
+            varianteRepo.deleteAll();
+            modeloRepo.deleteAll();
+            tallaRepo.deleteAll();
+            colorRepo.deleteAll();
             movimientoMaterialRepo.deleteAll();
             inventarioMaterialRepo.deleteAll();
             recepcionCompraRepo.deleteAll();
@@ -68,12 +72,6 @@ class ConcurrenciaOperacionCriticaTest {
             ordenCompraRepo.deleteAll();
             materialRepo.deleteAll();
             unidadRepo.deleteAll();
-            varianteRepo.deleteAll();
-            modeloRepo.deleteAll();
-            tallaRepo.deleteAll();
-            colorRepo.deleteAll();
-            marcaRepo.deleteAll();
-            categoriaRepo.deleteAll();
             usuarioRepo.deleteAll();
             rolRepo.deleteAll();
             proveedorRepo.deleteAll();
@@ -85,21 +83,44 @@ class ConcurrenciaOperacionCriticaTest {
     private Usuario crearUsuario(String nombre) {
         return tx().execute(s -> {
             Rol rol = rolRepo.findByNombre("ADMIN").orElseGet(() -> {
-                Rol r = new Rol(); r.setNombre("ADMIN"); r.setDescripcion("Admin"); r.setEstado(true); return rolRepo.save(r);
+                Rol r = new Rol();
+                r.setNombre("ADMIN");
+                r.setDescripcion("Admin");
+                r.setEstado(true);
+                return rolRepo.save(r);
             });
             Usuario u = new Usuario();
-            u.setNombres("U"); u.setApellidos("T"); u.setNombreUsuario(nombre);
-            u.setCorreo(nombre + "@vyro.local"); u.setPasswordHash("x"); u.setRol(rol); u.setEstado(true);
+            u.setNombres("U");
+            u.setApellidos("T");
+            u.setNombreUsuario(nombre);
+            u.setCorreo(nombre + "@vyro.local");
+            u.setPasswordHash("x");
+            u.setRol(rol);
+            u.setEstado(true);
             return usuarioRepo.save(u);
         });
     }
 
     private Material crearMaterialConStock(String codigo, String stock, String costo) {
         return tx().execute(s -> {
-            UnidadMedida um = new UnidadMedida(); um.setNombre("Und " + codigo); um.setAbreviatura("u" + codigo.substring(0,1)); um.setEstado(true); um = unidadRepo.save(um);
-            Material m = new Material(); m.setUnidad(um); m.setCodigo(codigo); m.setNombre("Mat " + codigo); m.setCostoPromedio(new BigDecimal(costo)); m.setEstado(true);
+            UnidadMedida um = new UnidadMedida();
+            um.setNombre("Und " + codigo);
+            um.setAbreviatura("u" + codigo.substring(0, 1));
+            um.setEstado(true);
+            um = unidadRepo.save(um);
+
+            Material m = new Material();
+            m.setUnidad(um);
+            m.setCodigo(codigo);
+            m.setNombre("Mat " + codigo);
+            m.setCostoPromedio(new BigDecimal(costo));
+            m.setEstado(true);
             m = materialRepo.save(m);
-            InventarioMaterial inv = new InventarioMaterial(); inv.setMaterial(m); inv.setStockActual(new BigDecimal(stock)); inventarioMaterialRepo.save(inv);
+
+            InventarioMaterial inv = new InventarioMaterial();
+            inv.setMaterial(m);
+            inv.setStockActual(new BigDecimal(stock));
+            inventarioMaterialRepo.save(inv);
             return m;
         });
     }
@@ -126,14 +147,16 @@ class ConcurrenciaOperacionCriticaTest {
         assertThat((ok1 ? 1 : 0) + (ok2 ? 1 : 0)).isEqualTo(1);
         InventarioMaterial inv = tx().execute(s -> inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial()).orElseThrow());
         assertThat(inv.getStockActual()).isEqualByComparingTo("4.00000000");
-        assertThat(tx().execute(s -> movimientoMaterialRepo.count())).isEqualTo(1);
+        long movimientos = tx().execute(s -> movimientoMaterialRepo.count());
+        assertThat(movimientos).isEqualTo(1);
     }
 
     private boolean ejecutarMovimiento(Integer idMaterial, String usuario, CountDownLatch listo, CountDownLatch inicio) throws Exception {
         listo.countDown();
         if (!inicio.await(5, TimeUnit.SECONDS)) return false;
         try {
-            materialService.registrarMovimiento(idMaterial, "SALIDA_PRODUCCION", new BigDecimal("6"), "concurrencia", "PRUEBA", 99, usuario);
+            materialService.registrarMovimiento(idMaterial, "SALIDA_PRODUCCION", new BigDecimal("6"),
+                    "concurrencia", "PRUEBA", 99, usuario);
             return true;
         } catch (Exception e) {
             return false;
@@ -145,12 +168,17 @@ class ConcurrenciaOperacionCriticaTest {
     void dosRecepcionesConcurrentesNoSobreReciben() throws Exception {
         Usuario usuario = crearUsuario("concrec");
         Material material = crearMaterialConStock("MAT-CC-2", "0.00000000", "5.00000000");
-        Integer[] ids = tx().execute(s -> {
-            Proveedor p = new Proveedor(); p.setRazonSocial("Prov CC"); p.setRuc("20999999991"); p.setEstado(true); p = proveedorRepo.save(p);
-            return new Integer[]{p.getIdProveedor()};
+        Integer idProveedor = tx().execute(s -> {
+            Proveedor p = new Proveedor();
+            p.setRazonSocial("Prov CC");
+            p.setRuc("20999999991");
+            p.setEstado(true);
+            return proveedorRepo.save(p).getIdProveedor();
         });
-        compraService.crearOrdenCompra(ids[0], LocalDate.now().plusDays(2), "OC CC",
-                List.of(material.getIdMaterial()), List.of(new BigDecimal("5")), List.of(new BigDecimal("10.00")), usuario.getNombreUsuario());
+
+        compraService.crearOrdenCompra(idProveedor, LocalDate.now().plusDays(2), "OC CC",
+                List.of(material.getIdMaterial()), List.of(new BigDecimal("5")),
+                List.of(new BigDecimal("10.00")), usuario.getNombreUsuario());
         Integer ocId = tx().execute(s -> ordenCompraRepo.findAll().get(0).getIdOrdenCompra());
         Integer detId = tx().execute(s -> detalleOrdenCompraRepo.findAll().get(0).getIdDetalleCompra());
 
@@ -161,7 +189,8 @@ class ConcurrenciaOperacionCriticaTest {
             listo.countDown();
             if (!inicio.await(5, TimeUnit.SECONDS)) return false;
             try {
-                compraService.registrarRecepcion(ocId, "FAC-CC", "concurrente", List.of(detId), List.of("5"), usuario.getNombreUsuario());
+                compraService.registrarRecepcion(ocId, "FAC-CC", "concurrente",
+                        List.of(detId), List.of("5"), usuario.getNombreUsuario());
                 return true;
             } catch (Exception e) {
                 return false;
@@ -180,7 +209,8 @@ class ConcurrenciaOperacionCriticaTest {
         assertThat(inv.getStockActual()).isEqualByComparingTo("5.00000000");
         OrdenCompra oc = tx().execute(s -> ordenCompraRepo.findById(ocId).orElseThrow());
         assertThat(oc.getEstado()).isEqualTo("RECIBIDA");
-        assertThat(tx().execute(s -> movimientoMaterialRepo.count())).isEqualTo(1);
+        long movimientos = tx().execute(s -> movimientoMaterialRepo.count());
+        assertThat(movimientos).isEqualTo(1);
     }
 
     @Test
@@ -190,23 +220,79 @@ class ConcurrenciaOperacionCriticaTest {
         Material material = crearMaterialConStock("MAT-CC-3", "10.00000000", "4.00000000");
 
         Long consumoId = tx().execute(s -> {
-            Marca marca = new Marca(); marca.setNombre("MCC"); marca.setEstado(true); marca = marcaRepo.save(marca);
-            Categoria categoria = new Categoria(); categoria.setNombre("CCC"); categoria.setEstado(true); categoria = categoriaRepo.save(categoria);
-            Modelo modelo = new Modelo(); modelo.setMarca(marca); modelo.setCategoria(categoria); modelo.setNombre("MODCC"); modelo.setEstado(true); modelo = modeloRepo.save(modelo);
-            Talla talla = new Talla(); talla.setNombre("42"); talla.setEstado(true); talla = tallaRepo.save(talla);
-            Color color = new Color(); color.setNombre("NEGROCC"); color.setCodigoHex("#000001"); color.setEstado(true); color = colorRepo.save(color);
-            ProductoVariante variante = new ProductoVariante(); variante.setModelo(modelo); variante.setTalla(talla); variante.setColor(color); variante.setCodigoSku("SKU-CC-1"); variante.setEstado(true); variante = varianteRepo.save(variante);
+            Modelo modelo = new Modelo();
+            modelo.setCodigo("MOD-CC-1");
+            modelo.setNombre("Modelo CC");
+            modelo.setPrecioBase(new BigDecimal("20"));
+            modelo.setBasePrecioVenta("PAR");
+            modelo.setEstado(true);
+            modelo = modeloRepo.save(modelo);
 
-            OrdenProduccion op = new OrdenProduccion(); op.setCodigo("OP-CC-1"); op.setFechaCreacion(LocalDateTime.now()); op.setEstado("EN_PROCESO"); op = ordenProduccionRepo.save(op);
-            DetalleOrdenProduccion det = new DetalleOrdenProduccion(); det.setOrdenProduccion(op); det.setProductoVariante(variante); det.setCantidad(12); det = detalleOpRepo.save(det);
-            LoteProduccion lote = new LoteProduccion(); lote.setDetalleOp(det); lote.setCodigo("LOT-CC-1"); lote.setCantidadProgramada(12); lote.setEstado("EN_PROCESO"); lote = loteRepo.save(lote);
+            FichaTecnica ficha = new FichaTecnica();
+            ficha.setModelo(modelo);
+            ficha.setVersion(1);
+            ficha.setObservacion("Ficha CC");
+            ficha.setCostoManoObraPorPar(BigDecimal.ZERO);
+            ficha.setOtrosGastosPorPar(BigDecimal.ZERO);
+            ficha.setEstado(true);
+            ficha = fichaRepo.save(ficha);
+
+            Talla talla = new Talla();
+            talla.setNombre("42");
+            talla.setOrden(42);
+            talla.setEstado(true);
+            talla = tallaRepo.save(talla);
+
+            Color color = new Color();
+            color.setNombre("NEGRO-CC");
+            color.setCodigoHex("#000001");
+            color.setEstado(true);
+            color = colorRepo.save(color);
+
+            ProductoVariante variante = new ProductoVariante();
+            variante.setModelo(modelo);
+            variante.setTalla(talla);
+            variante.setColor(color);
+            variante.setCodigoSku("SKU-CC-1");
+            variante.setEstado(true);
+            variante = varianteRepo.save(variante);
+
+            OrdenProduccion op = new OrdenProduccion();
+            op.setCodigo("OP-CC-1");
+            op.setUsuario(usuario);
+            op.setEstado("EN_PRODUCCION");
+            op = ordenProduccionRepo.save(op);
+
+            DetalleOrdenProduccion det = new DetalleOrdenProduccion();
+            det.setOrdenProduccion(op);
+            det.setVariante(variante);
+            det.setFicha(ficha);
+            det.setCantidadSolicitada(12);
+            det.setCantidadProducida(0);
+            det.setCantidadPendiente(12);
+            det.setEstado("PENDIENTE");
+            det = detalleOpRepo.save(det);
+
+            LoteProduccion lote = new LoteProduccion();
+            lote.setDetalleOp(det);
+            lote.setCodigo("LOT-CC-1");
+            lote.setCantidadProgramada(12);
+            lote.setCantidadIniciada(12);
+            lote.setEstado("EN_PRODUCCION");
+            lote.setCostoManoObraPorPar(BigDecimal.ZERO);
+            lote.setOtrosGastosPorPar(BigDecimal.ZERO);
+            lote = loteRepo.save(lote);
 
             ConsumoMaterialLote c = new ConsumoMaterialLote();
-            c.setLote(lote); c.setMaterial(material); c.setCantidadPlanificada(new BigDecimal("5.00000000"));
-            c.setCantidadEntregada(new BigDecimal("5.00000000")); c.setCostoUnitario(new BigDecimal("4.00000000"));
-            c.setCostoTotal(new BigDecimal("20.00")); c.setEstado("PLANIFICADO"); c.setConfirmadoManual(false);
-            c = consumoRepo.save(c);
-            return c.getIdConsumo();
+            c.setLote(lote);
+            c.setMaterial(material);
+            c.setCantidadPlanificada(new BigDecimal("5.00000000"));
+            c.setCantidadEntregada(new BigDecimal("5.00000000"));
+            c.setCostoUnitario(new BigDecimal("4.00000000"));
+            c.setCostoTotal(new BigDecimal("20.00"));
+            c.setEstado("PLANIFICADO");
+            c.setConfirmadoManual(false);
+            return consumoRepo.save(c).getIdConsumo();
         });
         Integer loteId = tx().execute(s -> consumoRepo.findById(consumoId).orElseThrow().getLote().getIdLote());
 
@@ -238,6 +324,7 @@ class ConcurrenciaOperacionCriticaTest {
         assertThat(consumo.isConfirmado()).isTrue();
         InventarioMaterial inv = tx().execute(s -> inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial()).orElseThrow());
         assertThat(inv.getStockActual()).isEqualByComparingTo("10.00000000");
-        assertThat(tx().execute(s -> movimientoMaterialRepo.count())).isZero();
+        long movimientos = tx().execute(s -> movimientoMaterialRepo.count());
+        assertThat(movimientos).isZero();
     }
 }

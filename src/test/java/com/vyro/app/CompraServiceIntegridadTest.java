@@ -129,7 +129,7 @@ class CompraServiceIntegridadTest {
         compraService.crearOrdenCompra(proveedor.getIdProveedor(), LocalDate.now().plusDays(3), "OC",
                 List.of(material.getIdMaterial()), List.of(new BigDecimal(cant)),
                 List.of(new BigDecimal(precio)), usuario);
-        return tx(() -> ordenCompraRepo.findAll().stream().reduce((a, b) -> b).orElseThrow());
+        return tx(() -> ordenCompraRepo.findTopByOrderByIdOrdenCompraDesc().orElseThrow());
     }
 
     private OrdenCompra crearOrdenDosMateriales(Proveedor proveedor, Material m1, Material m2, String usuario) {
@@ -137,7 +137,7 @@ class CompraServiceIntegridadTest {
                 List.of(m1.getIdMaterial(), m2.getIdMaterial()),
                 List.of(new BigDecimal("5"), new BigDecimal("5")),
                 List.of(new BigDecimal("8.00"), new BigDecimal("4.00")), usuario);
-        return tx(() -> ordenCompraRepo.findAll().stream().reduce((a, b) -> b).orElseThrow());
+        return tx(() -> ordenCompraRepo.findTopByOrderByIdOrdenCompraDesc().orElseThrow());
     }
 
     private Integer detalleIdDeOrden(Integer idOrden, Integer idMaterial) {
@@ -255,6 +255,34 @@ class CompraServiceIntegridadTest {
     }
 
     @Test
+    @DisplayName("Recepcion con precio cero conserva stock pero no recalcula costo promedio (regla vigente)")
+    void recepcionConPrecioCeroNoRecalculaCostoPromedio() {
+        Usuario usuario = crearUsuario("comp0");
+        UnidadMedida und = crearUnidad("Unidad0", "un0");
+        Material material = crearMaterial(und, "MAT-COMP-0", "10.00000000");
+        crearInventarioMaterial(material, "100");
+        Proveedor proveedor = crearProveedor("COMP0");
+
+        OrdenCompra oc = crearOrden(proveedor, material, "50", "0.00", usuario.getNombreUsuario());
+        Integer detalleId = primerDetalleId(oc.getIdOrdenCompra());
+
+        compraService.registrarRecepcion(oc.getIdOrdenCompra(), "FAC-0", "bonificacion/ajuste",
+                List.of(detalleId), List.of("50"), usuario.getNombreUsuario());
+
+        InventarioMaterial inv = tx(() -> inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial()).orElseThrow());
+        Material actualizado = tx(() -> materialRepo.findById(material.getIdMaterial()).orElseThrow());
+        List<MovimientoMaterial> movimientos = tx(() -> movimientoMaterialRepo.findAll());
+
+        assertThat(inv.getStockActual()).isEqualByComparingTo("150.00000000");
+        assertThat(actualizado.getCostoPromedio()).isEqualByComparingTo("10.00000000");
+        assertThat(movimientos).hasSize(1);
+        assertThat(movimientos.get(0).getTipoMovimiento()).isEqualTo("ENTRADA_COMPRA");
+        assertThat(movimientos.get(0).getCantidad()).isEqualByComparingTo("50.00000000");
+        assertThat(movimientos.get(0).getCostoUnitario()).isEqualByComparingTo("0.00000000");
+        assertThat(movimientos.get(0).getCostoTotal()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
     @DisplayName("Dos recepciones simultaneas de OCs distintas para el mismo material conservan stock y costo promedio")
     void dosRecepcionesConcurrentesDistintasOrdenesMismoMaterial() throws Exception {
         Usuario usuario = crearUsuario("comp5");
@@ -272,38 +300,49 @@ class CompraServiceIntegridadTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch listo = new CountDownLatch(2);
         CountDownLatch inicio = new CountDownLatch(1);
-        Callable<Throwable> task1 = () -> {
-            listo.countDown();
-            if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("No inició la barrera");
-            try {
-                compraService.registrarRecepcion(oc1.getIdOrdenCompra(), "FAC-A", "concurrente A",
-                        List.of(det1), List.of("50"), usuario.getNombreUsuario());
-                return null;
-            } catch (Throwable e) {
-                return e;
-            }
-        };
-        Callable<Throwable> task2 = () -> {
-            listo.countDown();
-            if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("No inició la barrera");
-            try {
-                compraService.registrarRecepcion(oc2.getIdOrdenCompra(), "FAC-B", "concurrente B",
-                        List.of(det2), List.of("50"), usuario.getNombreUsuario());
-                return null;
-            } catch (Throwable e) {
-                return e;
-            }
-        };
+        try {
+            Callable<Exception> task1 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) {
+                    return new IllegalStateException("La barrera de inicio no se libero a tiempo");
+                }
+                try {
+                    compraService.registrarRecepcion(oc1.getIdOrdenCompra(), "FAC-A", "concurrente A",
+                            List.of(det1), List.of("50"), usuario.getNombreUsuario());
+                    return null;
+                } catch (Exception e) {
+                    return e;
+                }
+            };
+            Callable<Exception> task2 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) {
+                    return new IllegalStateException("La barrera de inicio no se libero a tiempo");
+                }
+                try {
+                    compraService.registrarRecepcion(oc2.getIdOrdenCompra(), "FAC-B", "concurrente B",
+                            List.of(det2), List.of("50"), usuario.getNombreUsuario());
+                    return null;
+                } catch (Exception e) {
+                    return e;
+                }
+            };
 
-        Future<Throwable> f1 = pool.submit(task1);
-        Future<Throwable> f2 = pool.submit(task2);
-        listo.await(5, TimeUnit.SECONDS);
-        inicio.countDown();
-        Throwable r1 = f1.get(20, TimeUnit.SECONDS);
-        Throwable r2 = f2.get(20, TimeUnit.SECONDS);
-        pool.shutdown();
+            Future<Exception> f1 = pool.submit(task1);
+            Future<Exception> f2 = pool.submit(task2);
 
-        assertThat(java.util.stream.Stream.of(r1, r2).filter(java.util.Objects::nonNull).toList()).isEmpty();
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+
+            Exception r1 = f1.get(20, TimeUnit.SECONDS);
+            Exception r2 = f2.get(20, TimeUnit.SECONDS);
+
+            List<Exception> errores = java.util.stream.Stream.of(r1, r2).filter(java.util.Objects::nonNull).toList();
+            assertThat(errores).isEmpty();
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
 
         InventarioMaterial inv = tx(() -> inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial()).orElseThrow());
         Material mat = tx(() -> materialRepo.findById(material.getIdMaterial()).orElseThrow());

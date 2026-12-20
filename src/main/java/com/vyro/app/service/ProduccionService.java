@@ -415,16 +415,36 @@ public class ProduccionService {
         }
 
         Usuario usuario = buscarUsuario(nombreUsuario);
-        // Orden determinista para reducir riesgo de interbloqueos al tocar inventario.
-        java.util.List<Integer> indices = new java.util.ArrayList<>();
+        // Cargar IDs necesarios una sola vez y ordenar en memoria (material, consumo) para orden determinista.
+        Map<Long, Integer> materialPorConsumo = new HashMap<>();
+        Map<Long, Integer> lotePorConsumo = new HashMap<>();
+        for (Object[] row : consumoRepo.findInfoByIds(consumoIds)) {
+            Long id = ((Number) row[0]).longValue();
+            Integer materialId = ((Number) row[1]).intValue();
+            Integer loteIdConsumo = ((Number) row[2]).intValue();
+            materialPorConsumo.put(id, materialId);
+            lotePorConsumo.put(id, loteIdConsumo);
+        }
+        for (Long idConsumo : consumoIds) {
+            Integer materialId = materialPorConsumo.get(idConsumo);
+            Integer loteIdConsumo = lotePorConsumo.get(idConsumo);
+            if (materialId == null || loteIdConsumo == null) {
+                throw new IllegalArgumentException("Línea de consumo no encontrada.");
+            }
+            if (!loteIdConsumo.equals(idLote)) {
+                throw new IllegalArgumentException("La línea de consumo no pertenece a este lote.");
+            }
+        }
+
+        List<Integer> indices = new ArrayList<>();
         for (int i = 0; i < consumoIds.size(); i++) indices.add(i);
         indices.sort((a, b) -> {
             Long ca = consumoIds.get(a);
             Long cb = consumoIds.get(b);
-            Integer ma = consumoRepo.findById(ca).map(x -> x.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
-            Integer mb = consumoRepo.findById(cb).map(x -> x.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
-            int cmp = ma.compareTo(mb);
-            return cmp != 0 ? cmp : ca.compareTo(cb);
+            int cmp = Integer.compare(
+                    materialPorConsumo.getOrDefault(ca, Integer.MAX_VALUE),
+                    materialPorConsumo.getOrDefault(cb, Integer.MAX_VALUE));
+            return cmp != 0 ? cmp : Long.compare(ca, cb);
         });
 
         for (int idx : indices) {

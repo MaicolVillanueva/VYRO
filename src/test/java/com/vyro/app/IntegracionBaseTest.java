@@ -72,11 +72,13 @@ abstract class IntegracionBaseTest {
     }
 
     protected Usuario crearUsuario(String nombreUsuario, String correo, String rolNombre) {
-        Rol rol = new Rol();
-        rol.setNombre(rolNombre);
-        rol.setDescripcion("Rol de prueba");
-        rol.setEstado(true);
-        rol = rolRepo.save(rol);
+        Rol rol = rolRepo.findByNombre(rolNombre).orElseGet(() -> {
+            Rol nuevo = new Rol();
+            nuevo.setNombre(rolNombre);
+            nuevo.setDescripcion("Rol de prueba");
+            nuevo.setEstado(true);
+            return rolRepo.save(nuevo);
+        });
 
         Usuario usuario = new Usuario();
         usuario.setRol(rol);

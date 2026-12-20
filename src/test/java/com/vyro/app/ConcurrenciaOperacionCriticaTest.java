@@ -217,6 +217,7 @@ class ConcurrenciaOperacionCriticaTest {
     @DisplayName("Dos confirmaciones simultaneas del mismo consumo no duplican movimientos")
     void dosConfirmacionesConcurrentesMismoConsumo() throws Exception {
         Usuario usuario = crearUsuario("conccons");
+        // Stock inicial 10; se entregaron 5 al lote; consumo real 6 y merma 0 => salida adicional 1.
         Material material = crearMaterialConStock("MAT-CC-3", "10.00000000", "4.00000000");
 
         Long consumoId = tx().execute(s -> {
@@ -299,32 +300,43 @@ class ConcurrenciaOperacionCriticaTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch listo = new CountDownLatch(2);
         CountDownLatch inicio = new CountDownLatch(1);
-        Callable<Boolean> task = () -> {
+        Callable<Throwable> task = () -> {
             listo.countDown();
-            if (!inicio.await(5, TimeUnit.SECONDS)) return false;
+            if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("No inició la barrera");
             try {
                 produccionService.confirmarConsumoReal(loteId, List.of(consumoId),
-                        List.of(new BigDecimal("5.00000000")), List.of(new BigDecimal("0.00000000")),
+                        List.of(new BigDecimal("6.00000000")), List.of(new BigDecimal("0.00000000")),
                         "ok", usuario.getNombreUsuario());
-                return true;
-            } catch (Exception e) {
-                return false;
+                return null;
+            } catch (Throwable e) {
+                return e;
             }
         };
-        Future<Boolean> f1 = pool.submit(task);
-        Future<Boolean> f2 = pool.submit(task);
+        Future<Throwable> f1 = pool.submit(task);
+        Future<Throwable> f2 = pool.submit(task);
         listo.await(5, TimeUnit.SECONDS);
         inicio.countDown();
-        boolean ok1 = f1.get(15, TimeUnit.SECONDS);
-        boolean ok2 = f2.get(15, TimeUnit.SECONDS);
+        Throwable r1 = f1.get(15, TimeUnit.SECONDS);
+        Throwable r2 = f2.get(15, TimeUnit.SECONDS);
         pool.shutdown();
 
-        assertThat((ok1 ? 1 : 0) + (ok2 ? 1 : 0)).isEqualTo(1);
+        List<Throwable> errores = java.util.stream.Stream.of(r1, r2).filter(java.util.Objects::nonNull).toList();
+        assertThat(errores).hasSize(1);
+        assertThat(errores.get(0)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ya fue confirmado");
+
         ConsumoMaterialLote consumo = tx().execute(s -> consumoRepo.findById(consumoId).orElseThrow());
         assertThat(consumo.isConfirmado()).isTrue();
+        assertThat(consumo.getCantidadReal()).isEqualByComparingTo("6.00000000");
+        assertThat(consumo.getMerma()).isEqualByComparingTo("0.00000000");
+
         InventarioMaterial inv = tx().execute(s -> inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial()).orElseThrow());
-        assertThat(inv.getStockActual()).isEqualByComparingTo("10.00000000");
-        long movimientos = tx().execute(s -> movimientoMaterialRepo.count());
-        assertThat(movimientos).isZero();
+        assertThat(inv.getStockActual()).isEqualByComparingTo("9.00000000");
+
+        List<MovimientoMaterial> movimientos = tx().execute(s -> movimientoMaterialRepo.findAll());
+        assertThat(movimientos).hasSize(1);
+        assertThat(movimientos.get(0).getTipoMovimiento()).isEqualTo("SALIDA_PRODUCCION_ADICIONAL");
+        assertThat(movimientos.get(0).getCantidad()).isEqualByComparingTo("1.00000000");
+        assertThat(movimientos.get(0).getMaterial().getIdMaterial()).isEqualTo(material.getIdMaterial());
     }
 }

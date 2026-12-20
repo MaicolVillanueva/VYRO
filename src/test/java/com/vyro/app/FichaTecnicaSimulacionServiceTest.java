@@ -33,6 +33,12 @@ class FichaTecnicaSimulacionServiceTest extends IntegracionBaseTest {
                 List.of(new BigDecimal("2.00000000"), new BigDecimal("1.00000000")),
                 List.of("PAR", "PAR"));
 
+        long movimientosAntes = movimientoMaterialRepo.count();
+        BigDecimal stockCueroAntes = inventarioMaterialRepo.findById(invCuero.getIdInventarioMaterial())
+                .orElseThrow().getStockActual();
+        BigDecimal stockSuelaAntes = inventarioMaterialRepo.findById(invSuela.getIdInventarioMaterial())
+                .orElseThrow().getStockActual();
+
         FichaTecnicaService.ResultadoSimulacion r = fichaService.simularProduccion(modelo.getIdModelo(), 12);
 
         assertThat(r.isCompleto()).isTrue();
@@ -51,9 +57,15 @@ class FichaTecnicaSimulacionServiceTest extends IntegracionBaseTest {
         // La simulacion no modifica existencias ni genera movimientos.
         InventarioMaterial cueroDespues = inventarioMaterialRepo.findById(invCuero.getIdInventarioMaterial()).orElseThrow();
         InventarioMaterial suelaDespues = inventarioMaterialRepo.findById(invSuela.getIdInventarioMaterial()).orElseThrow();
-        assertThat(cueroDespues.getStockActual()).isEqualByComparingTo("500");
-        assertThat(suelaDespues.getStockActual()).isEqualByComparingTo("500");
-        assertThat(movimientoMaterialRepo.count()).isZero();
+        assertThat(cueroDespues.getStockActual()).isEqualByComparingTo(stockCueroAntes);
+        assertThat(suelaDespues.getStockActual()).isEqualByComparingTo(stockSuelaAntes);
+        assertThat(movimientoMaterialRepo.count()).isEqualTo(movimientosAntes);
+        boolean hayMovimientosDeMaterialesSimulados = movimientoMaterialRepo.findAll().stream()
+                .anyMatch(m -> {
+                    Integer idMat = m.getMaterial() != null ? m.getMaterial().getIdMaterial() : null;
+                    return cuero.getIdMaterial().equals(idMat) || suela.getIdMaterial().equals(idMat);
+                });
+        assertThat(hayMovimientosDeMaterialesSimulados).isFalse();
     }
 
     @Test

@@ -3,6 +3,8 @@ package com.vyro.app.service;
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
 import com.vyro.app.util.CostoPromedioCalculator;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +26,7 @@ public class CompraService {
     private final InventarioMaterialRepository inventarioMaterialRepo;
     private final UsuarioRepository usuarioRepo;
     private final MaterialService materialService;
+    private final EntityManager entityManager;
 
     public CompraService(OrdenCompraRepository ordenRepo,
                          DetalleOrdenCompraRepository detalleRepo,
@@ -32,7 +35,8 @@ public class CompraService {
                          MaterialRepository materialRepo,
                          InventarioMaterialRepository inventarioMaterialRepo,
                          UsuarioRepository usuarioRepo,
-                         MaterialService materialService) {
+                         MaterialService materialService,
+                         EntityManager entityManager) {
         this.ordenRepo = ordenRepo;
         this.detalleRepo = detalleRepo;
         this.recepcionRepo = recepcionRepo;
@@ -41,6 +45,7 @@ public class CompraService {
         this.inventarioMaterialRepo = inventarioMaterialRepo;
         this.usuarioRepo = usuarioRepo;
         this.materialService = materialService;
+        this.entityManager = entityManager;
     }
 
     public List<OrdenCompra> listarOrdenes() {
@@ -165,16 +170,28 @@ public class CompraService {
 
         int lineasRecibidas = 0;
 
-        // Orden determinista por id de material para reducir riesgo de interbloqueos.
-        java.util.List<Integer> indices = new java.util.ArrayList<>();
+        // Cargar líneas una sola vez y ordenar en memoria (material, detalle) para orden determinista.
+        Map<Integer, DetalleOrdenCompra> detallesPorId = new HashMap<>();
+        for (DetalleOrdenCompra d : detalleRepo.findAllById(detalleIds)) {
+            detallesPorId.put(d.getIdDetalleCompra(), d);
+        }
+        for (Integer idDet : detalleIds) {
+            DetalleOrdenCompra d = detallesPorId.get(idDet);
+            if (d == null) {
+                throw new IllegalArgumentException("Línea de compra no encontrada.");
+            }
+            if (!d.getOrdenCompra().getIdOrdenCompra().equals(idOrdenCompra)) {
+                throw new IllegalArgumentException("La línea no corresponde a esta orden de compra.");
+            }
+        }
+
+        List<Integer> indices = new ArrayList<>();
         for (int i = 0; i < detalleIds.size(); i++) indices.add(i);
         indices.sort((a, b) -> {
-            Integer da = detalleIds.get(a);
-            Integer db = detalleIds.get(b);
-            Integer ma = detalleRepo.findById(da).map(d -> d.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
-            Integer mb = detalleRepo.findById(db).map(d -> d.getMaterial().getIdMaterial()).orElse(Integer.MAX_VALUE);
-            int cmp = ma.compareTo(mb);
-            return cmp != 0 ? cmp : da.compareTo(db);
+            DetalleOrdenCompra da = detallesPorId.get(detalleIds.get(a));
+            DetalleOrdenCompra db = detallesPorId.get(detalleIds.get(b));
+            int cmp = Integer.compare(da.getMaterial().getIdMaterial(), db.getMaterial().getIdMaterial());
+            return cmp != 0 ? cmp : Integer.compare(da.getIdDetalleCompra(), db.getIdDetalleCompra());
         });
 
         for (int idx : indices) {
@@ -188,11 +205,7 @@ public class CompraService {
                 throw new IllegalArgumentException("Las cantidades recibidas no pueden ser negativas.");
             }
 
-            DetalleOrdenCompra detalle = detalleRepo.findById(detalleIds.get(idx))
-                    .orElseThrow(() -> new IllegalArgumentException("Línea de compra no encontrada."));
-            if (!detalle.getOrdenCompra().getIdOrdenCompra().equals(idOrdenCompra)) {
-                throw new IllegalArgumentException("La línea no corresponde a esta orden de compra.");
-            }
+            DetalleOrdenCompra detalle = detallesPorId.get(detalleIds.get(idx));
 
             BigDecimal pendiente = detalle.getCantidadPendiente();
             if (cantRecibir.compareTo(pendiente) > 0) {
@@ -248,18 +261,28 @@ public class CompraService {
 
     private void actualizarCostoPromedio(Material material, BigDecimal cantEntrada, BigDecimal precioCompra) {
         if (precioCompra == null || precioCompra.compareTo(BigDecimal.ZERO) <= 0) {
+            // Regla vigente: una recepción con precio cero no recalcula costo promedio.
             return;
         }
-        // Bloquea inventario para leer stock consistente antes de recalcular el promedio.
+        // Bloquea material e inventario en la misma transacción para evitar promedio ponderado stale.
+        Material materialBloqueado = materialRepo.findByIdForUpdate(material.getIdMaterial())
+                .orElseThrow(() -> new IllegalArgumentException("Material no encontrado."));
+        // Refresca por si la entidad ya estaba en el contexto de persistencia (evita costo stale).
+        entityManager.refresh(materialBloqueado, LockModeType.PESSIMISTIC_WRITE);
+
         InventarioMaterial inv = inventarioMaterialRepo.findByMaterialIdMaterialForUpdate(material.getIdMaterial())
                 .orElse(null);
+        if (inv != null) {
+            entityManager.refresh(inv, LockModeType.PESSIMISTIC_WRITE);
+        }
         BigDecimal stockAnterior = (inv != null && inv.getStockActual() != null) ? inv.getStockActual() : BigDecimal.ZERO;
-        BigDecimal costoAnterior = material.getCostoPromedio() != null ? material.getCostoPromedio() : BigDecimal.ZERO;
+        BigDecimal costoAnterior = materialBloqueado.getCostoPromedio() != null
+                ? materialBloqueado.getCostoPromedio() : BigDecimal.ZERO;
 
         BigDecimal nuevoCosto = CostoPromedioCalculator.calcular(
                 stockAnterior, costoAnterior, cantEntrada, precioCompra);
-        material.setCostoPromedio(nuevoCosto);
-        materialRepo.save(material);
+        materialBloqueado.setCostoPromedio(nuevoCosto);
+        materialRepo.save(materialBloqueado);
     }
 
     private BigDecimal parseCantidad(String texto) {

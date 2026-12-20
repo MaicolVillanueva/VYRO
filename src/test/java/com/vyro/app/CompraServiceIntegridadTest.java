@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -251,5 +252,75 @@ class CompraServiceIntegridadTest {
         assertThat(tx(() -> inventarioMaterialRepo.findByMaterialIdMaterial(m1.getIdMaterial()).orElseThrow().getStockActual()))
                 .isEqualByComparingTo("3");
         assertThat(tx(() -> movimientoMaterialRepo.count())).isZero();
+    }
+
+    @Test
+    @DisplayName("Dos recepciones simultaneas de OCs distintas para el mismo material conservan stock y costo promedio")
+    void dosRecepcionesConcurrentesDistintasOrdenesMismoMaterial() throws Exception {
+        Usuario usuario = crearUsuario("comp5");
+        UnidadMedida und = crearUnidad("Kilo2", "kg2");
+        Material material = crearMaterial(und, "MAT-COMP-5", "10.00000000");
+        crearInventarioMaterial(material, "100");
+        Proveedor p1 = crearProveedor("COMP5A");
+        Proveedor p2 = crearProveedor("COMP5B");
+
+        OrdenCompra oc1 = crearOrden(p1, material, "50", "20.00", usuario.getNombreUsuario());
+        OrdenCompra oc2 = crearOrden(p2, material, "50", "16.00", usuario.getNombreUsuario());
+        Integer det1 = primerDetalleId(oc1.getIdOrdenCompra());
+        Integer det2 = primerDetalleId(oc2.getIdOrdenCompra());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        Callable<Throwable> task1 = () -> {
+            listo.countDown();
+            if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("No inició la barrera");
+            try {
+                compraService.registrarRecepcion(oc1.getIdOrdenCompra(), "FAC-A", "concurrente A",
+                        List.of(det1), List.of("50"), usuario.getNombreUsuario());
+                return null;
+            } catch (Throwable e) {
+                return e;
+            }
+        };
+        Callable<Throwable> task2 = () -> {
+            listo.countDown();
+            if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("No inició la barrera");
+            try {
+                compraService.registrarRecepcion(oc2.getIdOrdenCompra(), "FAC-B", "concurrente B",
+                        List.of(det2), List.of("50"), usuario.getNombreUsuario());
+                return null;
+            } catch (Throwable e) {
+                return e;
+            }
+        };
+
+        Future<Throwable> f1 = pool.submit(task1);
+        Future<Throwable> f2 = pool.submit(task2);
+        listo.await(5, TimeUnit.SECONDS);
+        inicio.countDown();
+        Throwable r1 = f1.get(20, TimeUnit.SECONDS);
+        Throwable r2 = f2.get(20, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertThat(java.util.stream.Stream.of(r1, r2).filter(java.util.Objects::nonNull).toList()).isEmpty();
+
+        InventarioMaterial inv = tx(() -> inventarioMaterialRepo.findByMaterialIdMaterial(material.getIdMaterial()).orElseThrow());
+        Material mat = tx(() -> materialRepo.findById(material.getIdMaterial()).orElseThrow());
+        OrdenCompra oc1Final = tx(() -> ordenCompraRepo.findById(oc1.getIdOrdenCompra()).orElseThrow());
+        OrdenCompra oc2Final = tx(() -> ordenCompraRepo.findById(oc2.getIdOrdenCompra()).orElseThrow());
+        List<MovimientoMaterial> movimientos = tx(() -> movimientoMaterialRepo.findAll());
+        long recepciones = tx(() -> recepcionCompraRepo.count());
+
+        assertThat(inv.getStockActual()).isEqualByComparingTo("200.00000000");
+        assertThat(mat.getCostoPromedio()).isEqualByComparingTo("14.00000000");
+        assertThat(oc1Final.getEstado()).isEqualTo("RECIBIDA");
+        assertThat(oc2Final.getEstado()).isEqualTo("RECIBIDA");
+        assertThat(recepciones).isEqualTo(2);
+        assertThat(movimientos).hasSize(2);
+        assertThat(movimientos).allMatch(m -> "ENTRADA_COMPRA".equals(m.getTipoMovimiento()));
+        assertThat(movimientos).allMatch(m -> m.getMaterial().getIdMaterial().equals(material.getIdMaterial()));
+        assertThat(movimientos).extracting(MovimientoMaterial::getIdReferencia)
+                .containsExactlyInAnyOrder(oc1.getIdOrdenCompra(), oc2.getIdOrdenCompra());
     }
 }

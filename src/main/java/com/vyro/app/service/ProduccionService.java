@@ -4,6 +4,8 @@ import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
 import com.vyro.app.util.CalculadoraConsumo;
 import com.vyro.app.util.ResultadoConfirmacionConsumo;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,7 @@ public class ProduccionService {
     private final MaterialService materialService;
     private final CatalogoService catalogoService;
     private final ReservaService reservaService;
+    private final EntityManager entityManager;
 
     public ProduccionService(OrdenProduccionRepository ordenRepo,
                              DetalleOrdenProduccionRepository detalleOpRepo,
@@ -48,7 +51,8 @@ public class ProduccionService {
                              FichaTecnicaService fichaService,
                              MaterialService materialService,
                              CatalogoService catalogoService,
-                             ReservaService reservaService) {
+                             ReservaService reservaService,
+                             EntityManager entityManager) {
         this.ordenRepo = ordenRepo;
         this.detalleOpRepo = detalleOpRepo;
         this.requerimientoRepo = requerimientoRepo;
@@ -66,6 +70,7 @@ public class ProduccionService {
         this.materialService = materialService;
         this.catalogoService = catalogoService;
         this.reservaService = reservaService;
+        this.entityManager = entityManager;
     }
 
     @Transactional(readOnly = true)
@@ -671,6 +676,7 @@ public class ProduccionService {
         // Actualizar avance de la orden de produccion (bloqueado para evitar sobreconteo)
         DetalleOrdenProduccion detalleBloqueado = detalleOpRepo.findByIdForUpdate(detalle.getIdDetalleOp())
                 .orElseThrow(() -> new IllegalArgumentException("Detalle de orden de produccion no encontrado."));
+        entityManager.refresh(detalleBloqueado, LockModeType.PESSIMISTIC_WRITE);
         int nuevaProducida = detalleBloqueado.getCantidadProducida() + ap;
         if (nuevaProducida > detalleBloqueado.getCantidadSolicitada()) {
             throw new IllegalArgumentException(

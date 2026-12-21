@@ -240,4 +240,106 @@ class ProduccionControlCalidadIntegridadTest {
         assertThat(det.getCantidadPendiente()).isEqualTo(0);
         assertThat(inv.getStockActual()).isEqualTo(12);
     }
+
+    @Test
+    @DisplayName("Dos lotes distintos de la misma orden pueden cerrarse en concurrencia sin sobrecontar produccion")
+    void dosLotesDistintosMismaOrdenConcurrentes() throws Exception {
+        Usuario usuario = crearUsuario("qa4");
+        // Una OP con solicitada=12 y dos lotes de 6 en CONTROL_CALIDAD
+        record Setup(Integer lote1, Integer lote2, Integer varianteId, Integer detalleId) {}
+        Setup setup = tx().execute(s -> {
+            Modelo modelo = new Modelo();
+            modelo.setCodigo("MOD-QA-2"); modelo.setNombre("Modelo QA2"); modelo.setPrecioBase(new BigDecimal("20"));
+            modelo.setBasePrecioVenta("PAR"); modelo.setEstado(true); modelo = modeloRepo.save(modelo);
+
+            Talla talla = new Talla(); talla.setNombre("41"); talla.setOrden(41); talla.setEstado(true); talla = tallaRepo.save(talla);
+            Color color = new Color(); color.setNombre("NEGRO-QA2"); color.setCodigoHex("#000000"); color.setEstado(true); color = colorRepo.save(color);
+
+            ProductoVariante variante = new ProductoVariante();
+            variante.setModelo(modelo); variante.setTalla(talla); variante.setColor(color);
+            variante.setCodigoSku("SKU-QA-2"); variante.setEstado(true); variante = varianteRepo.save(variante);
+
+            InventarioProducto inv = new InventarioProducto();
+            inv.setVariante(variante); inv.setStockActual(0); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+
+            FichaTecnica ficha = new FichaTecnica();
+            ficha.setModelo(modelo); ficha.setVersion(1); ficha.setObservacion("QA2"); ficha.setEstado(true);
+            ficha.setCostoManoObraPorPar(BigDecimal.ZERO); ficha.setOtrosGastosPorPar(BigDecimal.ZERO);
+            ficha = fichaRepo.save(ficha);
+
+            OrdenProduccion op = new OrdenProduccion();
+            op.setCodigo("OP-QA-2"); op.setUsuario(usuario); op.setEstado("EN_PRODUCCION");
+            op = ordenProduccionRepo.save(op);
+
+            DetalleOrdenProduccion det = new DetalleOrdenProduccion();
+            det.setOrdenProduccion(op); det.setVariante(variante); det.setFicha(ficha);
+            det.setCantidadSolicitada(12); det.setCantidadProducida(0); det.setCantidadPendiente(12);
+            det.setEstado("EN_PRODUCCION"); det = detalleOpRepo.save(det);
+
+            LoteProduccion lote1 = new LoteProduccion();
+            lote1.setDetalleOp(det); lote1.setCodigo("LOT-QA-2A"); lote1.setCantidadProgramada(6);
+            lote1.setCantidadIniciada(6); lote1.setCantidadTerminada(0);
+            lote1.setEstado("CONTROL_CALIDAD"); lote1.setFechaInicio(LocalDateTime.now());
+            lote1.setCostoManoObraPorPar(BigDecimal.ZERO); lote1.setOtrosGastosPorPar(BigDecimal.ZERO);
+            lote1 = loteRepo.save(lote1);
+
+            LoteProduccion lote2 = new LoteProduccion();
+            lote2.setDetalleOp(det); lote2.setCodigo("LOT-QA-2B"); lote2.setCantidadProgramada(6);
+            lote2.setCantidadIniciada(6); lote2.setCantidadTerminada(0);
+            lote2.setEstado("CONTROL_CALIDAD"); lote2.setFechaInicio(LocalDateTime.now());
+            lote2.setCostoManoObraPorPar(BigDecimal.ZERO); lote2.setOtrosGastosPorPar(BigDecimal.ZERO);
+            lote2 = loteRepo.save(lote2);
+
+            return new Setup(lote1.getIdLote(), lote2.getIdLote(), variante.getIdVariante(), det.getIdDetalleOp());
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Exception> t1 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("La barrera de inicio no se libero a tiempo");
+                try {
+                    produccionService.registrarControlCalidad(setup.lote1(), 6, 0, 0, null, "lote1", usuario.getNombreUsuario());
+                    return null;
+                } catch (Exception e) { return e; }
+            };
+            Callable<Exception> t2 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("La barrera de inicio no se libero a tiempo");
+                try {
+                    produccionService.registrarControlCalidad(setup.lote2(), 6, 0, 0, null, "lote2", usuario.getNombreUsuario());
+                    return null;
+                } catch (Exception e) { return e; }
+            };
+            Future<Exception> f1 = pool.submit(t1);
+            Future<Exception> f2 = pool.submit(t2);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Exception e1 = f1.get(20, TimeUnit.SECONDS);
+            Exception e2 = f2.get(20, TimeUnit.SECONDS);
+            List<Exception> errores = java.util.stream.Stream.of(e1, e2).filter(java.util.Objects::nonNull).toList();
+            assertThat(errores).as("Ambos lotes leg?timos deben completarse").isEmpty();
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        DetalleOrdenProduccion det = tx().execute(s -> detalleOpRepo.findById(setup.detalleId()).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(setup.varianteId()).orElseThrow());
+        LoteProduccion lote1 = tx().execute(s -> loteRepo.findById(setup.lote1()).orElseThrow());
+        LoteProduccion lote2 = tx().execute(s -> loteRepo.findById(setup.lote2()).orElseThrow());
+        long controles = tx().execute(s -> controlCalidadRepo.count());
+        long movs = tx().execute(s -> movimientoProductoRepo.count());
+
+        assertThat(lote1.getEstado()).isEqualTo("TERMINADO");
+        assertThat(lote2.getEstado()).isEqualTo("TERMINADO");
+        assertThat(controles).isEqualTo(2);
+        assertThat(movs).isEqualTo(2);
+        assertThat(det.getCantidadProducida()).isEqualTo(12);
+        assertThat(det.getCantidadPendiente()).isEqualTo(0);
+        assertThat(det.getCantidadProducida()).isLessThanOrEqualTo(det.getCantidadSolicitada());
+        assertThat(inv.getStockActual()).isEqualTo(12);
+    }
 }

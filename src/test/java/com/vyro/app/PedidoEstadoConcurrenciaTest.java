@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PedidoEstadoConcurrenciaTest {
 
     @Autowired private PedidoService pedidoService;
+    @Autowired private com.vyro.app.service.VentaService ventaService;
     @Autowired private PedidoRepository pedidoRepo;
     @Autowired private ClienteRepository clienteRepo;
     @Autowired private UsuarioRepository usuarioRepo;
@@ -208,43 +209,68 @@ class PedidoEstadoConcurrenciaTest {
                 .getDetalles().get(0).getVariante().getIdVariante());
         int stockInicial = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow().getStockActual());
 
+        record Resultado(String accion, Exception error) {}
+
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch listo = new CountDownLatch(2);
         CountDownLatch inicio = new CountDownLatch(1);
         try {
-            Callable<String> entregar = () -> {
+            Callable<Resultado> entregar = () -> {
                 listo.countDown();
-                if (!inicio.await(5, TimeUnit.SECONDS)) return "TIMEOUT";
+                if (!inicio.await(5, TimeUnit.SECONDS)) {
+                    return new Resultado("TIMEOUT", new IllegalStateException("La barrera de inicio no se libero a tiempo (entrega)"));
+                }
                 try {
                     pedidoService.entregarPedido(pedido.getIdPedido(), "peduserCONC2");
-                    return "ENTREGADO";
+                    return new Resultado("ENTREGADO", null);
                 } catch (Exception e) {
-                    return "ERROR:" + e.getClass().getSimpleName();
+                    return new Resultado("ENTREGAR_ERROR", e);
                 }
             };
-            Callable<String> cancelar = () -> {
+            Callable<Resultado> cancelar = () -> {
                 listo.countDown();
-                if (!inicio.await(5, TimeUnit.SECONDS)) return "TIMEOUT";
+                if (!inicio.await(5, TimeUnit.SECONDS)) {
+                    return new Resultado("TIMEOUT", new IllegalStateException("La barrera de inicio no se libero a tiempo (cancelacion)"));
+                }
                 try {
                     pedidoService.cambiarEstado(pedido.getIdPedido(), "CANCELADO");
-                    return "CANCELADO";
+                    return new Resultado("CANCELADO", null);
                 } catch (Exception e) {
-                    return "ERROR:" + e.getClass().getSimpleName();
+                    return new Resultado("CANCELAR_ERROR", e);
                 }
             };
-            Future<String> f1 = pool.submit(entregar);
-            Future<String> f2 = pool.submit(cancelar);
+            Future<Resultado> f1 = pool.submit(entregar);
+            Future<Resultado> f2 = pool.submit(cancelar);
             assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
             inicio.countDown();
-            String r1 = f1.get(20, TimeUnit.SECONDS);
-            String r2 = f2.get(20, TimeUnit.SECONDS);
-            List<String> resultados = List.of(r1, r2);
-            assertThat(resultados).containsAnyOf("ENTREGADO", "CANCELADO");
-            // uno debe fallar y el otro tener éxito
-            long exitos = resultados.stream().filter(r -> r.equals("ENTREGADO") || r.equals("CANCELADO")).count();
-            long errores = resultados.stream().filter(r -> r.startsWith("ERROR:")).count();
-            assertThat(exitos).isEqualTo(1);
-            assertThat(errores).isEqualTo(1);
+
+            Resultado rEntrega = f1.get(20, TimeUnit.SECONDS);
+            Resultado rCancel = f2.get(20, TimeUnit.SECONDS);
+
+            assertThat(rEntrega.accion()).isNotEqualTo("TIMEOUT");
+            assertThat(rCancel.accion()).isNotEqualTo("TIMEOUT");
+            assertThat(List.of(rEntrega, rCancel))
+                    .allSatisfy(r -> {
+                        if (r.error() != null) {
+                            assertThat(r.error()).as("Error inesperado en " + r.accion() + ": " + r.error())
+                                    .isInstanceOf(IllegalArgumentException.class);
+                            assertThat(r.error().getMessage()).isNotBlank();
+                        }
+                    });
+
+            boolean entregaOk = "ENTREGADO".equals(rEntrega.accion());
+            boolean cancelOk = "CANCELADO".equals(rCancel.accion());
+            assertThat(entregaOk ^ cancelOk).as("Debe haber exactamente un resultado exitoso").isTrue();
+
+            if (entregaOk) {
+                assertThat(rCancel.accion()).isEqualTo("CANCELAR_ERROR");
+                assertThat(rCancel.error()).isInstanceOf(IllegalArgumentException.class);
+                assertThat(rCancel.error().getMessage()).contains("entregado");
+            } else {
+                assertThat(rEntrega.accion()).isEqualTo("ENTREGAR_ERROR");
+                assertThat(rEntrega.error()).isInstanceOf(IllegalArgumentException.class);
+                assertThat(rEntrega.error().getMessage()).contains("cancelado");
+            }
         } finally {
             pool.shutdown();
             assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
@@ -262,10 +288,99 @@ class PedidoEstadoConcurrenciaTest {
             assertThat(movSalidas).isEqualTo(1);
             assertThat(reservasActivas).isZero();
         } else {
-            // cancelado: no debe haberse descontado stock físico
             assertThat(inv.getStockActual()).isEqualTo(stockInicial);
             assertThat(movSalidas).isZero();
             assertThat(reservasActivas).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("Venta vinculada y cancelacion concurrentes no dejan pedido en estado inconsistente")
+    void ventaYPedidoCancelacionConcurrentesSonExcluyentes() throws Exception {
+        Pedido pedido = crearPedidoListoParaEntrega("CONC3");
+        Integer pedidoId = pedido.getIdPedido();
+        Integer clienteId = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow().getCliente().getIdCliente());
+        Integer varianteId = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow().getDetalles().get(0).getVariante().getIdVariante());
+        int stockInicial = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow().getStockActual());
+
+        record Resultado(String accion, Exception error) {}
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Resultado> vender = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) {
+                    return new Resultado("TIMEOUT", new IllegalStateException("La barrera de inicio no se libero a tiempo (venta)"));
+                }
+                try {
+                    ventaService.registrarVenta(clienteId, pedidoId, "CONTADO", null, "EFECTIVO",
+                            new BigDecimal("100.00"), "REF", false,
+                            List.of(varianteId), List.of(5), List.of(new BigDecimal("20.00")), "peduserCONC3");
+                    return new Resultado("VENDIDO", null);
+                } catch (Exception e) {
+                    return new Resultado("VENTA_ERROR", e);
+                }
+            };
+            Callable<Resultado> cancelar = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) {
+                    return new Resultado("TIMEOUT", new IllegalStateException("La barrera de inicio no se libero a tiempo (cancelacion)"));
+                }
+                try {
+                    pedidoService.cambiarEstado(pedidoId, "CANCELADO");
+                    return new Resultado("CANCELADO", null);
+                } catch (Exception e) {
+                    return new Resultado("CANCELAR_ERROR", e);
+                }
+            };
+            Future<Resultado> f1 = pool.submit(vender);
+            Future<Resultado> f2 = pool.submit(cancelar);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+
+            Resultado rVenta = f1.get(20, TimeUnit.SECONDS);
+            Resultado rCancel = f2.get(20, TimeUnit.SECONDS);
+
+            assertThat(rVenta.accion()).isNotEqualTo("TIMEOUT");
+            assertThat(rCancel.accion()).isNotEqualTo("TIMEOUT");
+            assertThat(List.of(rVenta, rCancel)).allSatisfy(r -> {
+                if (r.error() != null) {
+                    assertThat(r.error()).as("Error inesperado en " + r.accion() + ": " + r.error())
+                            .isInstanceOf(IllegalArgumentException.class);
+                }
+            });
+
+            boolean ventaOk = "VENDIDO".equals(rVenta.accion());
+            boolean cancelOk = "CANCELADO".equals(rCancel.accion());
+            assertThat(ventaOk ^ cancelOk).as("Debe haber exactamente un resultado exitoso").isTrue();
+
+            if (ventaOk) {
+                assertThat(rCancel.error()).isInstanceOf(IllegalArgumentException.class);
+            } else {
+                assertThat(rVenta.error()).isInstanceOf(IllegalArgumentException.class);
+            }
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        Pedido actualizado = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow());
+        long movSalidasVenta = tx().execute(s -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "SALIDA_VENTA".equals(m.getTipoMovimiento()) || "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento()))
+                .count());
+        long reservasActivas = tx().execute(s -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado())).count());
+
+        assertThat(actualizado.getEstado()).isIn("ENTREGADO", "CANCELADO");
+        assertThat(reservasActivas).isZero();
+        if ("ENTREGADO".equals(actualizado.getEstado())) {
+            assertThat(inv.getStockActual()).isEqualTo(stockInicial - 5);
+            assertThat(movSalidasVenta).isGreaterThanOrEqualTo(1);
+        } else {
+            assertThat(inv.getStockActual()).isEqualTo(stockInicial);
+            assertThat(movSalidasVenta).isZero();
         }
     }
 }

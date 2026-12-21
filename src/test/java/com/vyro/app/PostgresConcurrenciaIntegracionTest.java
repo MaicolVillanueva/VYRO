@@ -1,0 +1,352 @@
+package com.vyro.app;
+
+import com.vyro.app.entity.*;
+import com.vyro.app.repository.*;
+import com.vyro.app.service.PedidoService;
+import com.vyro.app.service.ProduccionService;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Pruebas de concurrencia real contra PostgreSQL (migraciones Flyway + ddl-auto=validate).
+ * Se ejecutan solo cuando SPRING_DATASOURCE_URL apunta a PostgreSQL.
+ * No usan rollback de clase: cada caso crea sus propios datos con sufijo unico.
+ */
+@SpringBootTest
+@ActiveProfiles({"test", "ci"})
+@EnabledIfEnvironmentVariable(named = "SPRING_DATASOURCE_URL", matches = "jdbc:postgresql.*")
+class PostgresConcurrenciaIntegracionTest {
+
+    @Autowired private PlatformTransactionManager txManager;
+    @Autowired private PedidoService pedidoService;
+    @Autowired private ProduccionService produccionService;
+
+    @Autowired private RolRepository rolRepo;
+    @Autowired private UsuarioRepository usuarioRepo;
+    @Autowired private ClienteRepository clienteRepo;
+    @Autowired private ModeloRepository modeloRepo;
+    @Autowired private TallaRepository tallaRepo;
+    @Autowired private ColorRepository colorRepo;
+    @Autowired private ProductoVarianteRepository varianteRepo;
+    @Autowired private InventarioProductoRepository inventarioProductoRepo;
+    @Autowired private MovimientoProductoRepository movimientoProductoRepo;
+    @Autowired private PedidoRepository pedidoRepo;
+    @Autowired private ReservaStockProductoRepository reservaRepo;
+    @Autowired private FichaTecnicaRepository fichaRepo;
+    @Autowired private OrdenProduccionRepository ordenRepo;
+    @Autowired private DetalleOrdenProduccionRepository detalleOpRepo;
+    @Autowired private LoteProduccionRepository loteRepo;
+    @Autowired private ControlCalidadRepository controlRepo;
+
+    private TransactionTemplate tx() { return new TransactionTemplate(txManager); }
+    private String suf() { return UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(); }
+
+    private Usuario crearUsuario(String pref) {
+        String s = pref + suf();
+        return tx().execute(status -> {
+            Rol rol = rolRepo.findByNombre("ADMIN").orElseGet(() -> {
+                Rol r = new Rol();
+                r.setNombre("ADMIN");
+                r.setDescripcion("Rol admin");
+                r.setEstado(true);
+                return rolRepo.save(r);
+            });
+            Usuario u = new Usuario();
+            u.setRol(rol); u.setNombres("PG"); u.setApellidos("Conc");
+            u.setNombreUsuario(s); u.setCorreo(s + "@vyro.local");
+            u.setPasswordHash("x"); u.setEstado(true);
+            return usuarioRepo.save(u);
+        });
+    }
+
+    private record PedidoCtx(Integer pedidoId, Integer varianteId, int stockInicial, String username) {}
+
+    private PedidoCtx crearPedidoListoParaEntrega(String pref) {
+        String s = pref + suf();
+        Usuario usuario = crearUsuario(pref + "U");
+        Object[] arr = tx().execute(status -> {
+            Cliente cliente = new Cliente();
+            cliente.setTipoDocumento("DNI");
+            cliente.setNumeroDocumento(s.substring(s.length()-10));
+            cliente.setNombreRazonSocial("Cliente " + s);
+            cliente.setTelefono("3000000");
+            cliente.setEstado(true);
+            cliente = clienteRepo.save(cliente);
+
+            Modelo modelo = new Modelo();
+            modelo.setCodigo("M" + s.substring(s.length()-8)); modelo.setNombre("Modelo " + s);
+            modelo.setPrecioBase(new BigDecimal("20")); modelo.setBasePrecioVenta("PAR"); modelo.setEstado(true);
+            modelo = modeloRepo.save(modelo);
+
+            Talla talla = new Talla(); talla.setNombre("T" + s.substring(s.length()-8)); talla.setOrden(1); talla.setEstado(true); talla = tallaRepo.save(talla);
+            Color color = new Color(); color.setNombre("C" + s.substring(s.length()-8)); color.setCodigoHex("#111111"); color.setEstado(true); color = colorRepo.save(color);
+
+            ProductoVariante variante = new ProductoVariante();
+            variante.setModelo(modelo); variante.setTalla(talla); variante.setColor(color);
+            variante.setCodigoSku("S" + s.substring(s.length()-8)); variante.setEstado(true); variante = varianteRepo.save(variante);
+
+            InventarioProducto inv = new InventarioProducto();
+            inv.setVariante(variante); inv.setStockActual(10); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            return new Object[]{cliente.getIdCliente(), variante.getIdVariante(), 10, usuario.getNombreUsuario()};
+        });
+        Integer clienteId = (Integer) arr[0];
+        Integer varianteId = (Integer) arr[1];
+        int stockInicial = (int) arr[2];
+        String username = (String) arr[3];
+        pedidoService.crearPedido(clienteId, LocalDate.now().plusDays(5), "Pedido PG " + pref,
+                List.of(varianteId), List.of(5), List.of(new BigDecimal("20")), List.of("PAR"), username);
+        Integer pedidoId = tx().execute(status -> pedidoRepo.findByClienteIdClienteOrderByFechaPedidoDesc(clienteId).get(0).getIdPedido());
+        return new PedidoCtx(pedidoId, varianteId, stockInicial, username);
+    }
+
+    private record LoteCtx(Integer lote1, Integer lote2, Integer varianteId, Integer detalleId, String username) {}
+
+    private LoteCtx crearOrdenConDosLotes(String pref) {
+        String s = pref + suf();
+        Usuario usuario = crearUsuario(pref + "U");
+        return tx().execute(status -> {
+            Modelo modelo = new Modelo();
+            modelo.setCodigo("M" + s.substring(s.length()-8)); modelo.setNombre("Modelo " + s); modelo.setPrecioBase(new BigDecimal("20"));
+            modelo.setBasePrecioVenta("PAR"); modelo.setEstado(true); modelo = modeloRepo.save(modelo);
+            Talla talla = new Talla(); talla.setNombre("T" + s.substring(s.length()-8)); talla.setOrden(1); talla.setEstado(true); talla = tallaRepo.save(talla);
+            Color color = new Color(); color.setNombre("C" + s.substring(s.length()-8)); color.setCodigoHex("#222222"); color.setEstado(true); color = colorRepo.save(color);
+            ProductoVariante variante = new ProductoVariante();
+            variante.setModelo(modelo); variante.setTalla(talla); variante.setColor(color);
+            variante.setCodigoSku("S" + s.substring(s.length()-8)); variante.setEstado(true); variante = varianteRepo.save(variante);
+            InventarioProducto inv = new InventarioProducto();
+            inv.setVariante(variante); inv.setStockActual(0); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            FichaTecnica ficha = new FichaTecnica();
+            ficha.setModelo(modelo); ficha.setVersion(1); ficha.setObservacion("PG " + s); ficha.setEstado(true);
+            ficha.setCostoManoObraPorPar(BigDecimal.ZERO); ficha.setOtrosGastosPorPar(BigDecimal.ZERO);
+            ficha = fichaRepo.save(ficha);
+            OrdenProduccion op = new OrdenProduccion();
+            op.setCodigo("O" + s.substring(s.length()-8)); op.setUsuario(usuario); op.setEstado("EN_PRODUCCION"); op = ordenRepo.save(op);
+            DetalleOrdenProduccion det = new DetalleOrdenProduccion();
+            det.setOrdenProduccion(op); det.setVariante(variante); det.setFicha(ficha);
+            det.setCantidadSolicitada(12); det.setCantidadProducida(0); det.setCantidadPendiente(12);
+            det.setEstado("EN_PRODUCCION"); det = detalleOpRepo.save(det);
+            LoteProduccion lote1 = new LoteProduccion();
+            lote1.setDetalleOp(det); lote1.setCodigo("L" + s.substring(s.length()-7) + "A"); lote1.setCantidadProgramada(6);
+            lote1.setCantidadIniciada(6); lote1.setCantidadTerminada(0); lote1.setEstado("CONTROL_CALIDAD");
+            lote1.setFechaInicio(LocalDateTime.now()); lote1.setCostoManoObraPorPar(BigDecimal.ZERO); lote1.setOtrosGastosPorPar(BigDecimal.ZERO);
+            lote1 = loteRepo.save(lote1);
+            LoteProduccion lote2 = new LoteProduccion();
+            lote2.setDetalleOp(det); lote2.setCodigo("L" + s.substring(s.length()-7) + "B"); lote2.setCantidadProgramada(6);
+            lote2.setCantidadIniciada(6); lote2.setCantidadTerminada(0); lote2.setEstado("CONTROL_CALIDAD");
+            lote2.setFechaInicio(LocalDateTime.now()); lote2.setCostoManoObraPorPar(BigDecimal.ZERO); lote2.setOtrosGastosPorPar(BigDecimal.ZERO);
+            lote2 = loteRepo.save(lote2);
+            return new LoteCtx(lote1.getIdLote(), lote2.getIdLote(), variante.getIdVariante(), det.getIdDetalleOp(), usuario.getNombreUsuario());
+        });
+    }
+
+    @Test
+    @DisplayName("PG: dos entregas simultaneas del mismo pedido no descuentan inventario dos veces")
+    void pgDosEntregasSimultaneas() throws Exception {
+        PedidoCtx ctx = crearPedidoListoParaEntrega("PGE1");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Exception> tarea = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera");
+                try { pedidoService.entregarPedido(ctx.pedidoId(), ctx.username()); return null; }
+                catch (Exception e) { return e; }
+            };
+            Future<Exception> f1 = pool.submit(tarea);
+            Future<Exception> f2 = pool.submit(tarea);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Exception e1 = f1.get(30, TimeUnit.SECONDS);
+            Exception e2 = f2.get(30, TimeUnit.SECONDS);
+            List<Exception> errores = java.util.stream.Stream.of(e1, e2).filter(java.util.Objects::nonNull).toList();
+            assertThat(errores).hasSize(1);
+            assertThat(errores.get(0)).isInstanceOf(IllegalArgumentException.class);
+            assertThat(errores.get(0).getMessage()).contains("entregado");
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+        Pedido pedido = tx().execute(s -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
+        long salidas = tx().execute(s -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento())
+                        && m.getVariante() != null && ctx.varianteId().equals(m.getVariante().getIdVariante())).count());
+        long reservasActivas = tx().execute(s -> reservaRepo.findAll().stream()
+                .filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido() != null
+                        && ctx.pedidoId().equals(r.getDetallePedido().getPedido().getIdPedido())).count());
+        assertThat(pedido.getEstado()).isEqualTo("ENTREGADO");
+        assertThat(inv.getStockActual()).isEqualTo(ctx.stockInicial() - 5);
+        assertThat(salidas).isEqualTo(1);
+        assertThat(reservasActivas).isZero();
+    }
+
+    @Test
+    @DisplayName("PG: cancelacion y entrega simultaneas son excluyentes y dejan estado consistente")
+    void pgCancelacionYEntregaSimultaneas() throws Exception {
+        PedidoCtx ctx = crearPedidoListoParaEntrega("PGE2");
+        record Resultado(String accion, Exception error) {}
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Resultado> entregar = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new Resultado("TIMEOUT", new IllegalStateException("timeout entrega"));
+                try { pedidoService.entregarPedido(ctx.pedidoId(), ctx.username()); return new Resultado("ENTREGADO", null); }
+                catch (Exception e) { return new Resultado("ENTREGAR_ERROR", e); }
+            };
+            Callable<Resultado> cancelar = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new Resultado("TIMEOUT", new IllegalStateException("timeout cancelacion"));
+                try { pedidoService.cambiarEstado(ctx.pedidoId(), "CANCELADO"); return new Resultado("CANCELADO", null); }
+                catch (Exception e) { return new Resultado("CANCELAR_ERROR", e); }
+            };
+            Future<Resultado> f1 = pool.submit(entregar);
+            Future<Resultado> f2 = pool.submit(cancelar);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Resultado rEntrega = f1.get(30, TimeUnit.SECONDS);
+            Resultado rCancel = f2.get(30, TimeUnit.SECONDS);
+            assertThat(rEntrega.accion()).isNotEqualTo("TIMEOUT");
+            assertThat(rCancel.accion()).isNotEqualTo("TIMEOUT");
+            assertThat(List.of(rEntrega, rCancel)).allSatisfy(r -> {
+                if (r.error() != null) {
+                    assertThat(r.error()).as("Error inesperado en " + r.accion() + ": " + r.error()).isInstanceOf(IllegalArgumentException.class);
+                    assertThat(r.error().getMessage()).isNotBlank();
+                }
+            });
+            boolean entregaOk = "ENTREGADO".equals(rEntrega.accion());
+            boolean cancelOk = "CANCELADO".equals(rCancel.accion());
+            assertThat(entregaOk ^ cancelOk).as("Debe haber exactamente un resultado exitoso").isTrue();
+            if (entregaOk) { assertThat(rCancel.error().getMessage()).contains("entregado"); }
+            else { assertThat(rEntrega.error().getMessage()).contains("cancelado"); }
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+        Pedido pedido = tx().execute(s -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
+        long salidas = tx().execute(s -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento())
+                        && m.getVariante() != null && ctx.varianteId().equals(m.getVariante().getIdVariante())).count());
+        long reservasActivas = tx().execute(s -> reservaRepo.findAll().stream()
+                .filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido() != null
+                        && ctx.pedidoId().equals(r.getDetallePedido().getPedido().getIdPedido())).count());
+        assertThat(pedido.getEstado()).isIn("ENTREGADO", "CANCELADO");
+        assertThat(reservasActivas).isZero();
+        if ("ENTREGADO".equals(pedido.getEstado())) {
+            assertThat(inv.getStockActual()).isEqualTo(ctx.stockInicial() - 5);
+            assertThat(salidas).isEqualTo(1);
+        } else {
+            assertThat(inv.getStockActual()).isEqualTo(ctx.stockInicial());
+            assertThat(salidas).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("PG: dos controles de calidad del mismo lote no duplican produccion")
+    void pgDosControlesMismoLote() throws Exception {
+        LoteCtx ctx = crearOrdenConDosLotes("PGQ1");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Exception> tarea = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera");
+                try { produccionService.registrarControlCalidad(ctx.lote1(), 6, 0, 0, null, "pg mismo lote", ctx.username()); return null; }
+                catch (Exception e) { return e; }
+            };
+            Future<Exception> f1 = pool.submit(tarea);
+            Future<Exception> f2 = pool.submit(tarea);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Exception e1 = f1.get(30, TimeUnit.SECONDS);
+            Exception e2 = f2.get(30, TimeUnit.SECONDS);
+            List<Exception> errores = java.util.stream.Stream.of(e1, e2).filter(java.util.Objects::nonNull).toList();
+            assertThat(errores).hasSize(1);
+            assertThat(errores.get(0)).isInstanceOf(IllegalArgumentException.class);
+            assertThat(errores.get(0).getMessage()).containsIgnoringCase("control de calidad");
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+        LoteProduccion lote1 = tx().execute(s -> loteRepo.findById(ctx.lote1()).orElseThrow());
+        DetalleOrdenProduccion det = tx().execute(s -> detalleOpRepo.findById(ctx.detalleId()).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
+        long controles = tx().execute(s -> controlRepo.findAll().stream()
+                .filter(c -> c.getLote() != null && ctx.lote1().equals(c.getLote().getIdLote())).count());
+        assertThat(lote1.getEstado()).isEqualTo("TERMINADO");
+        assertThat(controles).isEqualTo(1);
+        assertThat(det.getCantidadProducida()).isEqualTo(6);
+        assertThat(det.getCantidadProducida()).isLessThanOrEqualTo(det.getCantidadSolicitada());
+        assertThat(inv.getStockActual()).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("PG: dos lotes distintos de la misma orden se cierran en concurrencia sin perder produccion")
+    void pgDosLotesDistintosMismaOrdenConcurrentes() throws Exception {
+        LoteCtx ctx = crearOrdenConDosLotes("PGQ2");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Exception> t1 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera");
+                try { produccionService.registrarControlCalidad(ctx.lote1(), 6, 0, 0, null, "pg lote1", ctx.username()); return null; }
+                catch (Exception e) { return e; }
+            };
+            Callable<Exception> t2 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera");
+                try { produccionService.registrarControlCalidad(ctx.lote2(), 6, 0, 0, null, "pg lote2", ctx.username()); return null; }
+                catch (Exception e) { return e; }
+            };
+            Future<Exception> f1 = pool.submit(t1);
+            Future<Exception> f2 = pool.submit(t2);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Exception e1 = f1.get(30, TimeUnit.SECONDS);
+            Exception e2 = f2.get(30, TimeUnit.SECONDS);
+            List<Exception> errores = java.util.stream.Stream.of(e1, e2).filter(java.util.Objects::nonNull).toList();
+            assertThat(errores).as("Ambos lotes legitimos deben completarse en PG: " + errores).isEmpty();
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+        DetalleOrdenProduccion det = tx().execute(s -> detalleOpRepo.findById(ctx.detalleId()).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
+        LoteProduccion lote1 = tx().execute(s -> loteRepo.findById(ctx.lote1()).orElseThrow());
+        LoteProduccion lote2 = tx().execute(s -> loteRepo.findById(ctx.lote2()).orElseThrow());
+        long controles = tx().execute(s -> controlRepo.findAll().stream()
+                .filter(c -> c.getLote() != null && (ctx.lote1().equals(c.getLote().getIdLote()) || ctx.lote2().equals(c.getLote().getIdLote()))).count());
+        long movs = tx().execute(s -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "ENTRADA_PRODUCCION".equals(m.getTipoMovimiento()) && m.getVariante() != null
+                        && ctx.varianteId().equals(m.getVariante().getIdVariante())).count());
+        assertThat(lote1.getEstado()).isEqualTo("TERMINADO");
+        assertThat(lote2.getEstado()).isEqualTo("TERMINADO");
+        assertThat(controles).isEqualTo(2);
+        assertThat(movs).isGreaterThanOrEqualTo(2);
+        assertThat(det.getCantidadProducida()).isEqualTo(12);
+        assertThat(det.getCantidadPendiente()).isEqualTo(0);
+        assertThat(det.getCantidadProducida()).isLessThanOrEqualTo(det.getCantidadSolicitada());
+        assertThat(inv.getStockActual()).isEqualTo(12);
+    }
+}

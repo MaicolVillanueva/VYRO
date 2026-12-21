@@ -169,7 +169,7 @@ public class VentaService {
 
         Pedido pedido = null;
         if (idPedido != null) {
-            pedido = pedidoRepo.findById(idPedido)
+            pedido = pedidoRepo.findByIdForUpdate(idPedido)
                     .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado."));
             if ("CANCELADO".equals(pedido.getEstado())) {
                 throw new IllegalArgumentException("No se puede vender un pedido cancelado.");

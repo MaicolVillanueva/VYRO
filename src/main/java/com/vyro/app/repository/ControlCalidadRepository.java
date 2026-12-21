@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface ControlCalidadRepository extends JpaRepository<ControlCalidad, Integer> {
     List<ControlCalidad> findTop30ByOrderByFechaDesc();
+    boolean existsByLoteIdLote(Integer idLote);
 }

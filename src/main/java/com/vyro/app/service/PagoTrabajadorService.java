@@ -673,8 +673,11 @@ public class PagoTrabajadorService {
         if (monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("El importe del pago debe ser mayor a cero.");
         }
+        if (metodoPago == null || metodoPago.isBlank()) {
+            throw new IllegalArgumentException("Debe indicar el metodo de pago.");
+        }
 
-        LiquidacionTrabajador liq = liquidacionRepo.findById(idLiquidacion)
+        LiquidacionTrabajador liq = liquidacionRepo.findByIdForUpdate(idLiquidacion)
                 .orElseThrow(() -> new IllegalArgumentException("Liquidación no encontrada."));
         if ("ANULADO".equals(liq.getEstado())) {
             throw new IllegalArgumentException("No se puede pagar una liquidación anulada.");

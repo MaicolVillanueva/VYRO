@@ -569,10 +569,13 @@ public class ProduccionService {
     public void registrarControlCalidad(Integer idLote, Integer aprobados, Integer reparables,
                                         Integer defectuosos, Integer idTipoDefecto,
                                         String observacion, String nombreUsuario) {
-        LoteProduccion lote = loteRepo.findById(idLote)
+        LoteProduccion lote = loteRepo.findByIdForUpdate(idLote)
                 .orElseThrow(() -> new IllegalArgumentException("Lote no encontrado."));
         if (!"CONTROL_CALIDAD".equals(lote.getEstado())) {
             throw new IllegalArgumentException("El lote debe estar en etapa de Control de Calidad para ser inspeccionado.");
+        }
+        if (controlRepo.existsByLoteIdLote(idLote)) {
+            throw new IllegalArgumentException("Este lote ya tiene un control de calidad registrado.");
         }
         List<ConsumoMaterialLote> consumos = consumoRepo.findByLoteIdLoteOrderByIdConsumoAsc(idLote);
         boolean consumoPendiente = consumos.stream().anyMatch(c -> !c.isConfirmado());
@@ -665,13 +668,20 @@ public class ProduccionService {
         // recalcular su cobertura antes de decidir si están listos.
         reservaService.renovarReservasPendientes();
 
-        // Actualizar avance de la orden de producción
-        int nuevaProducida = detalle.getCantidadProducida() + ap;
-        int nuevaPendiente = Math.max(detalle.getCantidadSolicitada() - nuevaProducida, 0);
-        detalle.setCantidadProducida(nuevaProducida);
-        detalle.setCantidadPendiente(nuevaPendiente);
-        detalle.setEstado(nuevaPendiente == 0 ? "COMPLETADA" : "EN_PRODUCCION");
-        detalleOpRepo.save(detalle);
+        // Actualizar avance de la orden de produccion (bloqueado para evitar sobreconteo)
+        DetalleOrdenProduccion detalleBloqueado = detalleOpRepo.findByIdForUpdate(detalle.getIdDetalleOp())
+                .orElseThrow(() -> new IllegalArgumentException("Detalle de orden de produccion no encontrado."));
+        int nuevaProducida = detalleBloqueado.getCantidadProducida() + ap;
+        if (nuevaProducida > detalleBloqueado.getCantidadSolicitada()) {
+            throw new IllegalArgumentException(
+                    "Los pares aprobados superan la cantidad pendiente de la orden de produccion.");
+        }
+        int nuevaPendiente = Math.max(detalleBloqueado.getCantidadSolicitada() - nuevaProducida, 0);
+        detalleBloqueado.setCantidadProducida(nuevaProducida);
+        detalleBloqueado.setCantidadPendiente(nuevaPendiente);
+        detalleBloqueado.setEstado(nuevaPendiente == 0 ? "COMPLETADA" : "EN_PRODUCCION");
+        detalleOpRepo.save(detalleBloqueado);
+        detalle = detalleBloqueado;
 
         recalcularRequerimientosDetalle(detalle);
 

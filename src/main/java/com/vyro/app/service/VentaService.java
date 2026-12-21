@@ -399,8 +399,11 @@ public class VentaService {
         if (monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("El monto del abono debe ser mayor a cero.");
         }
+        if (metodoPago == null || metodoPago.isBlank()) {
+            throw new IllegalArgumentException("Debe indicar el metodo de pago.");
+        }
 
-        Venta venta = ventaRepo.findById(idVenta)
+        Venta venta = ventaRepo.findByIdForUpdate(idVenta)
                 .orElseThrow(() -> new IllegalArgumentException("Venta no encontrada."));
         if (!"ACTIVA".equals(venta.getEstado())) {
             throw new IllegalArgumentException("No se pueden registrar pagos en una venta anulada.");

@@ -133,8 +133,8 @@ public class CompraService {
         if ("RECIBIDA".equals(orden.getEstado())) {
             throw new IllegalArgumentException("Una orden ya recibida por completo no puede cambiar de estado.");
         }
-        if ("CANCELADA".equals(estadoLimpio) && orden.isTieneRecepciones()) {
-            throw new IllegalArgumentException("No se puede cancelar una orden que ya tiene materiales recibidos en almacén.");
+        if (orden.isTieneRecepciones()) {
+            throw new IllegalArgumentException("No se puede cambiar manualmente el estado de una orden que ya tiene recepciones registradas.");
         }
 
         orden.setEstado(estadoLimpio);

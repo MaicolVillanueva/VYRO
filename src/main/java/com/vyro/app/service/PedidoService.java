@@ -189,7 +189,7 @@ public class PedidoService {
      */
     @Transactional
     public void entregarPedido(Integer idPedido, String nombreUsuario) {
-        Pedido pedido = pedidoRepo.findById(idPedido)
+        Pedido pedido = pedidoRepo.findByIdForUpdate(idPedido)
                 .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado."));
         if ("CANCELADO".equals(pedido.getEstado())) {
             throw new IllegalArgumentException("No se puede entregar un pedido cancelado.");

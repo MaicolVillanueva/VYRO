@@ -349,6 +349,7 @@ class PedidoEstadoConcurrenciaTest {
                 if (r.error() != null) {
                     assertThat(r.error()).as("Error inesperado en " + r.accion() + ": " + r.error())
                             .isInstanceOf(IllegalArgumentException.class);
+                    assertThat(r.error().getMessage()).isNotBlank();
                 }
             });
 
@@ -357,9 +358,17 @@ class PedidoEstadoConcurrenciaTest {
             assertThat(ventaOk ^ cancelOk).as("Debe haber exactamente un resultado exitoso").isTrue();
 
             if (ventaOk) {
+                assertThat(rCancel.accion()).isEqualTo("CANCELAR_ERROR");
                 assertThat(rCancel.error()).isInstanceOf(IllegalArgumentException.class);
+                assertThat(rCancel.error().getMessage())
+                        .as("Motivo de rechazo de cancelacion")
+                        .contains("entregado");
             } else {
+                assertThat(rVenta.accion()).isEqualTo("VENTA_ERROR");
                 assertThat(rVenta.error()).isInstanceOf(IllegalArgumentException.class);
+                assertThat(rVenta.error().getMessage())
+                        .as("Motivo de rechazo de venta")
+                        .contains("cancelado");
             }
         } finally {
             pool.shutdown();
@@ -369,18 +378,28 @@ class PedidoEstadoConcurrenciaTest {
         Pedido actualizado = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow());
         InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow());
         long movSalidasVenta = tx().execute(s -> movimientoProductoRepo.findAll().stream()
-                .filter(m -> "SALIDA_VENTA".equals(m.getTipoMovimiento()) || "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento()))
+                .filter(m -> "SALIDA_VENTA".equals(m.getTipoMovimiento()) && m.getVariante() != null
+                        && varianteId.equals(m.getVariante().getIdVariante()))
                 .count());
-        long reservasActivas = tx().execute(s -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado())).count());
+        long movSalidasEntrega = tx().execute(s -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento()) && m.getVariante() != null
+                        && varianteId.equals(m.getVariante().getIdVariante()))
+                .count());
+        long reservasActivasPedido = tx().execute(s -> reservaRepo.findAll().stream()
+                .filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido() != null
+                        && pedidoId.equals(r.getDetallePedido().getPedido().getIdPedido()))
+                .count());
 
         assertThat(actualizado.getEstado()).isIn("ENTREGADO", "CANCELADO");
-        assertThat(reservasActivas).isZero();
+        assertThat(reservasActivasPedido).isZero();
         if ("ENTREGADO".equals(actualizado.getEstado())) {
             assertThat(inv.getStockActual()).isEqualTo(stockInicial - 5);
-            assertThat(movSalidasVenta).isGreaterThanOrEqualTo(1);
+            assertThat(movSalidasVenta).isEqualTo(1);
+            assertThat(movSalidasEntrega).isZero();
         } else {
             assertThat(inv.getStockActual()).isEqualTo(stockInicial);
             assertThat(movSalidasVenta).isZero();
+            assertThat(movSalidasEntrega).isZero();
         }
     }
 }

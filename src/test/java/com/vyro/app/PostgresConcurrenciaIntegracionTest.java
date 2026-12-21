@@ -343,7 +343,7 @@ class PostgresConcurrenciaIntegracionTest {
         assertThat(lote1.getEstado()).isEqualTo("TERMINADO");
         assertThat(lote2.getEstado()).isEqualTo("TERMINADO");
         assertThat(controles).isEqualTo(2);
-        assertThat(movs).isGreaterThanOrEqualTo(2);
+        assertThat(movs).isEqualTo(2);
         assertThat(det.getCantidadProducida()).isEqualTo(12);
         assertThat(det.getCantidadPendiente()).isEqualTo(0);
         assertThat(det.getCantidadProducida()).isLessThanOrEqualTo(det.getCantidadSolicitada());

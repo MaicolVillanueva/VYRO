@@ -142,6 +142,11 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -ntp -Dtest=PostgresIntegracionTest test
 
+      - name: Probar concurrencia real contra PostgreSQL
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp -Dtest=PostgresConcurrenciaIntegracionTest test
+
       - name: Detener aplicacion
         if: always()
         run: |

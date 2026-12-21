@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -23,6 +24,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:vyro_control_calidad;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.flyway.enabled=false"
+})
 class ProduccionControlCalidadIntegridadTest {
 
     @Autowired private ProduccionService produccionService;
@@ -137,9 +146,7 @@ class ProduccionControlCalidadIntegridadTest {
 
         assertThatThrownBy(() -> produccionService.registrarControlCalidad(loteId, 10, 2, 0, null, "dup", usuario.getNombreUsuario()))
                 .isInstanceOf(IllegalArgumentException.class)
-                .satisfiesAnyOf(
-                        e -> assertThat(e.getMessage()).contains("ya tiene un control de calidad"),
-                        e -> assertThat(e.getMessage()).contains("Control de Calidad"));
+                .hasMessageContaining("ya tiene un control de calidad registrado");
 
         LoteProduccion lote = tx().execute(s -> loteRepo.findById(loteId).orElseThrow());
         DetalleOrdenProduccion det = tx().execute(s -> detalleOpRepo.findById(detalleId).orElseThrow());
@@ -160,16 +167,25 @@ class ProduccionControlCalidadIntegridadTest {
     @DisplayName("No permite aprobar mas pares que los pendientes de la orden")
     void noApruebaMasDeLoPendiente() {
         Usuario usuario = crearUsuario("qa2");
-        Integer loteId = crearLoteControlCalidad(usuario, 10, 12); // programado inconsistente a proposito para validar cap de OP
+        Integer loteId = crearLoteControlCalidad(usuario, 10, 12); // lote programado 12, pero OP solicitada 10
+        Integer varianteId = tx().execute(s -> loteRepo.findById(loteId).orElseThrow().getDetalleOp().getVariante().getIdVariante());
+        Integer detalleId = tx().execute(s -> loteRepo.findById(loteId).orElseThrow().getDetalleOp().getIdDetalleOp());
 
-        // El servicio valida revisados == programado; para probar cap de OP usamos lote valido pero detalle con menos pendiente.
-        // Ajustamos: lote programado 12, detalle solicitada 10.
         assertThatThrownBy(() -> produccionService.registrarControlCalidad(loteId, 12, 0, 0, null, "x", usuario.getNombreUsuario()))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("superan la cantidad pendiente");
 
-        // Nada debe haberse registrado
+        LoteProduccion lote = tx().execute(s -> loteRepo.findById(loteId).orElseThrow());
+        DetalleOrdenProduccion det = tx().execute(s -> detalleOpRepo.findById(detalleId).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow());
         long controles = tx().execute(s -> controlCalidadRepo.count());
         long movs = tx().execute(s -> movimientoProductoRepo.count());
+
+        assertThat(lote.getEstado()).isEqualTo("CONTROL_CALIDAD");
+        assertThat(lote.getCantidadTerminada()).isEqualTo(0);
+        assertThat(det.getCantidadProducida()).isEqualTo(0);
+        assertThat(det.getCantidadPendiente()).isEqualTo(10);
+        assertThat(inv.getStockActual()).isEqualTo(0);
         assertThat(controles).isZero();
         assertThat(movs).isZero();
     }

@@ -164,8 +164,15 @@ public class PedidoService {
         if (!ESTADOS_VALIDOS.contains(nuevoEstado)) {
             throw new IllegalArgumentException("Estado de pedido no válido.");
         }
-        Pedido pedido = pedidoRepo.findById(idPedido)
+        Pedido pedido = pedidoRepo.findByIdForUpdate(idPedido)
                 .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado."));
+
+        if ("ENTREGADO".equals(pedido.getEstado())) {
+            throw new IllegalArgumentException("No se puede cambiar el estado de un pedido ya entregado.");
+        }
+        if ("CANCELADO".equals(pedido.getEstado())) {
+            throw new IllegalArgumentException("No se puede cambiar el estado de un pedido cancelado.");
+        }
 
         if ("ENTREGADO".equals(nuevoEstado)) {
             String usuario = pedido.getUsuario() != null ? pedido.getUsuario().getNombreUsuario() : "sistema";

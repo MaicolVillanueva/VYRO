@@ -571,11 +571,11 @@ public class ProduccionService {
                                         String observacion, String nombreUsuario) {
         LoteProduccion lote = loteRepo.findByIdForUpdate(idLote)
                 .orElseThrow(() -> new IllegalArgumentException("Lote no encontrado."));
-        if (!"CONTROL_CALIDAD".equals(lote.getEstado())) {
-            throw new IllegalArgumentException("El lote debe estar en etapa de Control de Calidad para ser inspeccionado.");
-        }
         if (controlRepo.existsByLoteIdLote(idLote)) {
             throw new IllegalArgumentException("Este lote ya tiene un control de calidad registrado.");
+        }
+        if (!"CONTROL_CALIDAD".equals(lote.getEstado())) {
+            throw new IllegalArgumentException("El lote debe estar en etapa de Control de Calidad para ser inspeccionado.");
         }
         List<ConsumoMaterialLote> consumos = consumoRepo.findByLoteIdLoteOrderByIdConsumoAsc(idLote);
         boolean consumoPendiente = consumos.stream().anyMatch(c -> !c.isConfirmado());

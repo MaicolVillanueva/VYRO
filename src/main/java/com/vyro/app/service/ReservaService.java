@@ -5,6 +5,7 @@ import com.vyro.app.repository.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -140,6 +141,19 @@ public class ReservaService {
      */
     @Transactional
     public int renovarReservasPendientes() {
+        return renovarReservasPendientesInterno();
+    }
+
+    /**
+     * Variante para listener AFTER_COMMIT: se ejecuta en una transaccion nueva e
+     * independiente para no heredar locks/estado de la transaccion de ingreso.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int renovarReservasPendientesNuevaTx() {
+        return renovarReservasPendientesInterno();
+    }
+
+    private int renovarReservasPendientesInterno() {
         List<Pedido> pedidos = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
                 List.of("ENTREGADO", "CANCELADO"));
         int total = 0;
@@ -374,9 +388,21 @@ public class ReservaService {
                 Map.of(actual.getIdPedido(), enProduccion), ordenesActivas, modelosConFicha, null);
         if (!atenciones.isEmpty()) {
             PedidoAtencion atencion = atenciones.get(0);
-            if (!"ENTREGADO".equals(actual.getEstado()) && !"CANCELADO".equals(actual.getEstado())
-                    && !Objects.equals(actual.getEstadoAtencion(), atencion.estadoAtencion())) {
-                actual.setEstadoAtencion(atencion.estadoAtencion());
+            boolean cambio = false;
+            if (!"ENTREGADO".equals(actual.getEstado()) && !"CANCELADO".equals(actual.getEstado())) {
+                if (!Objects.equals(actual.getEstadoAtencion(), atencion.estadoAtencion())) {
+                    actual.setEstadoAtencion(atencion.estadoAtencion());
+                    cambio = true;
+                }
+                // Promover a LISTO cuando la reserva cubre todo el pedido.
+                if (ATENCION_LISTO.equals(atencion.estadoAtencion())
+                        && ("PENDIENTE".equals(actual.getEstado()) || "CONFIRMADO".equals(actual.getEstado())
+                            || "EN_PRODUCCION".equals(actual.getEstado()))) {
+                    actual.setEstado("LISTO");
+                    cambio = true;
+                }
+            }
+            if (cambio) {
                 pedidoRepo.save(actual);
             }
         }

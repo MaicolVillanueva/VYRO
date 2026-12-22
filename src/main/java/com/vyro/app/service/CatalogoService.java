@@ -2,6 +2,7 @@ package com.vyro.app.service;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,6 +27,7 @@ public class CatalogoService {
     private final MovimientoProductoRepository movimientoRepo;
     private final UsuarioRepository usuarioRepo;
     private final ReservaService reservaService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public CatalogoService(ModeloRepository modeloRepo,
                            TallaRepository tallaRepo,
@@ -34,7 +36,8 @@ public class CatalogoService {
                            InventarioProductoRepository inventarioRepo,
                            MovimientoProductoRepository movimientoRepo,
                            UsuarioRepository usuarioRepo,
-                           ReservaService reservaService) {
+                           ReservaService reservaService,
+                           ApplicationEventPublisher eventPublisher) {
         this.modeloRepo = modeloRepo;
         this.tallaRepo = tallaRepo;
         this.colorRepo = colorRepo;
@@ -43,6 +46,7 @@ public class CatalogoService {
         this.movimientoRepo = movimientoRepo;
         this.usuarioRepo = usuarioRepo;
         this.reservaService = reservaService;
+        this.eventPublisher = eventPublisher;
     }
 
     public List<Modelo> listarModelosActivos() {
@@ -486,10 +490,11 @@ public class CatalogoService {
         mov.setTipoReference("MANUAL");
         movimientoRepo.save(mov);
 
-        // Al ingresar stock se re-evalúan las reservas pendientes para que los
-        // pedidos que estaban esperando producción queden cubiertos.
+        // Al ingresar stock se programa la renovacion de reservas para despues
+        // del commit. Asi el ingreso confirma primero y la renovacion corre en
+        // una transaccion independiente con orden PEDIDO -> INVENTARIO.
         if ("ENTRADA_PRODUCCION".equals(tipoMovimiento) || "ENTRADA_AJUSTE".equals(tipoMovimiento)) {
-            reservaService.renovarReservasPendientes();
+            eventPublisher.publishEvent(new InventarioIngresoConfirmadoEvent(idVariante, tipoMovimiento));
         }
     }
 

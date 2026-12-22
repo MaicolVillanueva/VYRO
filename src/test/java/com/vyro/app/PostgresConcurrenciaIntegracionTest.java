@@ -526,7 +526,6 @@ class PostgresConcurrenciaIntegracionTest {
             assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
         }
 
-        Thread.sleep(300);
         Pedido actualizado = tx().execute(st -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
         InventarioProducto inv = tx().execute(st -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
         long reservasActivas = tx().execute(st -> reservaRepo.findAll().stream()
@@ -622,5 +621,128 @@ class PostgresConcurrenciaIntegracionTest {
         assertThat(reservasActivas).isZero();
         assertThat(salidas).isEqualTo(1);
         assertThat(inv.getStockActual()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("PG: rollback de ingreso no guarda movimiento ni dispara renovacion")
+    void pgRollbackIngresoNoEjecutaRenovacion() throws Exception {
+        PedidoCtx ctx = crearPedidoListoParaEntrega("RB" + suf().substring(0, 4));
+        tx().executeWithoutResult(st -> {
+            InventarioProducto inv = inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow();
+            inv.setStockActual(0); inventarioProductoRepo.save(inv);
+            reservaRepo.findAll().stream()
+                    .filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido() != null
+                            && ctx.pedidoId().equals(r.getDetallePedido().getPedido().getIdPedido()))
+                    .forEach(r -> { r.setEstado("LIBERADA"); reservaRepo.save(r); });
+            Pedido p = pedidoRepo.findById(ctx.pedidoId()).orElseThrow();
+            p.setEstado("PENDIENTE"); p.setEstadoAtencion("PENDIENTE_PRODUCCION"); pedidoRepo.save(p);
+        });
+        String usuario = tx().execute(st -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow().getUsuario().getNombreUsuario());
+
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> tx().executeWithoutResult(st -> {
+            catalogoService.registrarMovimiento(ctx.varianteId(), "ENTRADA_AJUSTE", 5, "Ingreso rollback PG", usuario);
+            throw new RuntimeException("Fallo controlado antes del commit");
+        }));
+
+        Pedido actualizado = tx().execute(st -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
+        InventarioProducto inv = tx().execute(st -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
+        long entradas = tx().execute(st -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "ENTRADA_AJUSTE".equals(m.getTipoMovimiento()) && m.getVariante() != null && ctx.varianteId().equals(m.getVariante().getIdVariante())
+                        && "Ingreso rollback PG".equals(m.getMotivo())).count());
+        long reservasActivas = tx().execute(st -> reservaRepo.findAll().stream()
+                .filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido() != null
+                        && ctx.pedidoId().equals(r.getDetallePedido().getPedido().getIdPedido())).count());
+
+        assertThat(inv.getStockActual()).isEqualTo(0);
+        assertThat(entradas).isZero();
+        assertThat(reservasActivas).isZero();
+        assertThat(actualizado.getEstado()).isEqualTo("PENDIENTE");
+        assertThat(actualizado.getEstadoAtencion()).isEqualTo("PENDIENTE_PRODUCCION");
+    }
+
+    @Test
+    @DisplayName("PG Escenario A: ingreso 5 y entrega simultanea de pedido de 10 (5 reservados)")
+    void pgIngresoYEntregaSimultaneosPedidoParcialmenteReservado() throws Exception {
+        String sfx = "EA" + suf().substring(0, 5);
+        Usuario usuario = crearUsuario("EAU");
+        record Ctx(Integer pedidoId, Integer varianteId) {}
+        Ctx ctx = tx().execute(st -> {
+            Cliente c = new Cliente(); c.setTipoDocumento("DNI"); c.setNumeroDocumento("D"+sfx); c.setNombreRazonSocial("Cli "+sfx); c.setTelefono("1"); c.setEstado(true); c = clienteRepo.save(c);
+            Modelo m = new Modelo(); m.setCodigo("M"+sfx); m.setNombre("Mod "+sfx); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("T"+sfx.substring(0,4)); t.setOrden(99); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("C"+sfx.substring(0,4)); co.setCodigoHex("#445566"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("S"+sfx); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(5); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            Pedido p = new Pedido(); p.setCliente(c); p.setUsuario(usuario); p.setCodigo("P"+sfx); p.setEstado("CONFIRMADO"); p.setEstadoAtencion("RESERVA_PARCIAL");
+            p.setSubtotal(new BigDecimal("200")); p.setTotal(new BigDecimal("200"));
+            DetallePedido d = new DetallePedido(); d.setVariante(v); d.setCantidad(10); d.setPrecioOriginal(new BigDecimal("20.00000000")); d.setBasePrecio("PAR"); d.setPrecioUnitario(new BigDecimal("20.00000000")); d.setSubtotal(new BigDecimal("200.00")); p.agregarDetalle(d); p = pedidoRepo.save(p);
+            ReservaStockProducto r = new ReservaStockProducto(); r.setDetallePedido(d); r.setVariante(v); r.setCantidad(5); r.setEstado(ReservaStockProducto.ESTADO_ACTIVA); reservaRepo.save(r);
+            return new Ctx(p.getIdPedido(), v.getIdVariante());
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Exception> ingreso = () -> { listo.countDown(); if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera"); try { catalogoService.registrarMovimiento(ctx.varianteId(), "ENTRADA_AJUSTE", 5, "Ingreso parcial PG", usuario.getNombreUsuario()); return null; } catch (Exception e) { return e; } };
+            Callable<Exception> entrega = () -> { listo.countDown(); if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera"); try { pedidoService.entregarPedido(ctx.pedidoId(), usuario.getNombreUsuario()); return null; } catch (Exception e) { return e; } };
+            Future<Exception> f1 = pool.submit(ingreso); Future<Exception> f2 = pool.submit(entrega);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Exception eIngreso = f1.get(30, TimeUnit.SECONDS);
+            Exception eEntrega = f2.get(30, TimeUnit.SECONDS);
+            assertThat(eIngreso).isNull();
+            if (eEntrega != null) {
+                assertThat(eEntrega).isInstanceOf(IllegalArgumentException.class);
+                reservaService.renovarReservasPendientes();
+                pedidoService.entregarPedido(ctx.pedidoId(), usuario.getNombreUsuario());
+            }
+        } finally { pool.shutdown(); assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue(); }
+
+        Pedido actualizado = tx().execute(st -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
+        InventarioProducto inv = tx().execute(st -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
+        long reservasActivas = tx().execute(st -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido()!=null && ctx.pedidoId().equals(r.getDetallePedido().getPedido().getIdPedido())).count());
+        long reservasConsumidas = tx().execute(st -> reservaRepo.findAll().stream().filter(r -> "CONSUMIDA".equals(r.getEstado()) && r.getDetallePedido()!=null && ctx.pedidoId().equals(r.getDetallePedido().getPedido().getIdPedido())).count());
+        long entradas = tx().execute(st -> movimientoProductoRepo.findAll().stream().filter(m -> "ENTRADA_AJUSTE".equals(m.getTipoMovimiento()) && m.getVariante()!=null && ctx.varianteId().equals(m.getVariante().getIdVariante()) && "Ingreso parcial PG".equals(m.getMotivo())).count());
+        long salidas = tx().execute(st -> movimientoProductoRepo.findAll().stream().filter(m -> "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento()) && m.getVariante()!=null && ctx.varianteId().equals(m.getVariante().getIdVariante())).count());
+        assertThat(actualizado.getEstado()).isEqualTo("ENTREGADO");
+        assertThat(entradas).isEqualTo(1);
+        assertThat(salidas).isEqualTo(1);
+        assertThat(inv.getStockActual()).isEqualTo(0);
+        assertThat(reservasActivas).isZero();
+        assertThat(reservasConsumidas).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("PG Escenario C: renovacion y entrega simultaneas no reviven reservas")
+    void pgRenovacionYEntregaSimultaneas() throws Exception {
+        PedidoCtx ctx = crearPedidoListoParaEntrega("ER" + suf().substring(0, 4));
+        String usuario = tx().execute(st -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow().getUsuario().getNombreUsuario());
+        int stockInicial = ctx.stockInicial();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Exception> renovar = () -> { listo.countDown(); if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera"); try { reservaService.renovarReservasPendientes(); return null; } catch (Exception e) { return e; } };
+            Callable<Exception> entregar = () -> { listo.countDown(); if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera"); try { pedidoService.entregarPedido(ctx.pedidoId(), usuario); return null; } catch (Exception e) { return e; } };
+            Future<Exception> f1 = pool.submit(renovar); Future<Exception> f2 = pool.submit(entregar);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Exception eRenovar = f1.get(30, TimeUnit.SECONDS);
+            Exception eEntregar = f2.get(30, TimeUnit.SECONDS);
+            assertThat(eRenovar).isNull();
+            if (eEntregar != null) {
+                assertThat(eEntregar).isInstanceOf(IllegalArgumentException.class);
+                assertThat(eEntregar.getMessage()).containsIgnoringCase("entregado");
+            }
+        } finally { pool.shutdown(); assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue(); }
+        Pedido actualizado = tx().execute(st -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
+        InventarioProducto inv = tx().execute(st -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow());
+        long reservasActivas = tx().execute(st -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido()!=null && ctx.pedidoId().equals(r.getDetallePedido().getPedido().getIdPedido())).count());
+        long salidas = tx().execute(st -> movimientoProductoRepo.findAll().stream().filter(m -> "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento()) && m.getVariante()!=null && ctx.varianteId().equals(m.getVariante().getIdVariante())).count());
+        assertThat(actualizado.getEstado()).isEqualTo("ENTREGADO");
+        assertThat(reservasActivas).isZero();
+        assertThat(salidas).isEqualTo(1);
+        assertThat(inv.getStockActual()).isEqualTo(stockInicial - 5);
     }
 }

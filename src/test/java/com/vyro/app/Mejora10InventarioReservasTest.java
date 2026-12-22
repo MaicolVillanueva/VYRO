@@ -383,6 +383,8 @@ class Mejora10InventarioReservasTest extends IntegracionBaseTest {
 
         produccionService.registrarControlCalidad(lote.getIdLote(), 5, 0, 0, null,
                 "Aprobado completo", usuario.getNombreUsuario());
+        // En produccion la renovacion corre por listener AFTER_COMMIT; en test @Transactional se dispara manualmente.
+        reservaService.renovarReservasPendientes();
 
         Pedido actualizado = pedidoRepo.findById(pedido.getIdPedido()).orElseThrow();
         assertThat(actualizado.getEstado()).isEqualTo("LISTO");
@@ -421,6 +423,8 @@ class Mejora10InventarioReservasTest extends IntegracionBaseTest {
 
         produccionService.registrarControlCalidad(lote.getIdLote(), 6, 4, 0, null,
                 "Aprobación parcial", usuario.getNombreUsuario());
+        // En produccion la renovacion corre por listener AFTER_COMMIT; en test @Transactional se dispara manualmente.
+        reservaService.renovarReservasPendientes();
 
         Pedido actualizado = pedidoRepo.findById(pedido.getIdPedido()).orElseThrow();
         assertThat(actualizado.getEstado()).isEqualTo("EN_PRODUCCION");
@@ -595,6 +599,8 @@ class Mejora10InventarioReservasTest extends IntegracionBaseTest {
 
         catalogoService.registrarMovimiento(variante.getIdVariante(), "ENTRADA_AJUSTE", 6,
                 "Ingreso de producción", usuario.getNombreUsuario());
+        // En produccion la renovacion corre por listener AFTER_COMMIT; en test @Transactional se dispara manualmente.
+        reservaService.renovarReservasPendientes();
 
         assertThat(inventarioProductoRepo.findByVarianteIdVariante(variante.getIdVariante())
                 .orElseThrow().getStockActual()).isEqualTo(10);

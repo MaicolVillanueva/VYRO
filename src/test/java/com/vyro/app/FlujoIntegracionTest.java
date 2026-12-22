@@ -55,6 +55,7 @@ class FlujoIntegracionTest {
     @Autowired private PedidoService pedidoService;
     @Autowired private ProduccionService produccionService;
     @Autowired private VentaService ventaService;
+    @Autowired private com.vyro.app.service.ReservaService reservaService;
     @Autowired private CompraService compraService;
     @Autowired private MaterialService materialService;
 
@@ -215,6 +216,8 @@ class FlujoIntegracionTest {
         produccionService.registrarControlCalidad(
                 lote.getIdLote(), 12, 0, 0, null,
                 "Lote aprobado", usuario.getNombreUsuario());
+        // En produccion la renovacion corre por listener AFTER_COMMIT; en test @Transactional se dispara manualmente.
+        reservaService.renovarReservasPendientes();
 
         LoteProduccion loteTerminado = loteRepo.findById(lote.getIdLote()).orElseThrow();
         assertThat(loteTerminado.getEstado()).isEqualTo("TERMINADO");

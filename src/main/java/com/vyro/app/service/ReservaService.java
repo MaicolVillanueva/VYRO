@@ -2,6 +2,8 @@ package com.vyro.app.service;
 
 import com.vyro.app.entity.*;
 import com.vyro.app.repository.*;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,43 +31,78 @@ public class ReservaService {
     private final OrdenProduccionRepository ordenRepo;
     private final FichaTecnicaRepository fichaRepo;
     private final PedidoRepository pedidoRepo;
+    private final EntityManager entityManager;
 
     public ReservaService(ReservaStockProductoRepository reservaRepo,
                           InventarioProductoRepository inventarioRepo,
                           OrdenProduccionRepository ordenRepo,
                           FichaTecnicaRepository fichaRepo,
-                          PedidoRepository pedidoRepo) {
+                          PedidoRepository pedidoRepo,
+                          EntityManager entityManager) {
         this.reservaRepo = reservaRepo;
         this.inventarioRepo = inventarioRepo;
         this.ordenRepo = ordenRepo;
         this.fichaRepo = fichaRepo;
         this.pedidoRepo = pedidoRepo;
+        this.entityManager = entityManager;
     }
 
     /**
-     * Ajusta las reservas activas de un pedido con el stock físico actual.
-     * Si ya existía una reserva para la línea, se actualiza la misma fila para
+     * Ajusta las reservas activas de un pedido con el stock fisico actual.
+     * Si ya existia una reserva para la linea, se actualiza la misma fila para
      * no duplicar disponibilidad. Nunca reserva por encima del stock libre.
+     *
+     * Orden de bloqueos: PEDIDO (for update) -> INVENTARIO (for update, por
+     * id de variante ascendente). Esto evita interbloqueos con entrega/cancelacion
+     * que bloquean pedido y luego inventario.
      */
     @Transactional
     public int reservarPedido(Pedido pedido) {
-        if (pedido == null || pedido.getDetalles() == null
-                || "ENTREGADO".equals(pedido.getEstado())
-                || "CANCELADO".equals(pedido.getEstado())) {
+        if (pedido == null || pedido.getIdPedido() == null) {
             return 0;
         }
 
+        Pedido pedidoActual = pedidoRepo.findByIdForUpdate(pedido.getIdPedido()).orElse(null);
+        if (pedidoActual != null) {
+            entityManager.refresh(pedidoActual, LockModeType.PESSIMISTIC_WRITE);
+        }
+        if (pedidoActual == null || pedidoActual.getDetalles() == null
+                || "ENTREGADO".equals(pedidoActual.getEstado())
+                || "CANCELADO".equals(pedidoActual.getEstado())) {
+            return 0;
+        }
+
+        List<DetallePedido> detalles = new ArrayList<>(pedidoActual.getDetalles());
+        detalles.sort(Comparator.comparing(
+                (DetallePedido d) -> d.getVariante() != null ? d.getVariante().getIdVariante() : Integer.MAX_VALUE,
+                Comparator.nullsLast(Integer::compareTo)));
+
         int totalReservado = 0;
-        for (DetallePedido detalle : pedido.getDetalles()) {
+        for (DetallePedido detalle : detalles) {
+            if (detalle == null || detalle.getVariante() == null || detalle.getVariante().getIdVariante() == null) {
+                continue;
+            }
             Integer idVariante = detalle.getVariante().getIdVariante();
             Optional<InventarioProducto> inventario = inventarioRepo.findByVarianteIdVarianteForUpdate(idVariante);
             int stock = inventario.map(InventarioProducto::getStockActual).orElse(0);
 
-            Optional<ReservaStockProducto> existente = reservaRepo
-                    .findFirstByDetallePedidoIdDetallePedidoAndEstadoOrderByIdReservaDesc(
+            List<ReservaStockProducto> activasDetalle = reservaRepo
+                    .findByDetallePedidoIdDetallePedidoAndEstadoOrderByIdReservaAsc(
                             detalle.getIdDetallePedido(), ReservaStockProducto.ESTADO_ACTIVA);
+            ReservaStockProducto existente = activasDetalle.isEmpty() ? null : activasDetalle.get(0);
+            // Defensa ante duplicados historicos: consolidar en una sola reserva activa.
+            if (activasDetalle.size() > 1) {
+                int acumulada = 0;
+                for (ReservaStockProducto r : activasDetalle) {
+                    acumulada += Math.max(r.getCantidad() != null ? r.getCantidad() : 0, 0);
+                }
+                existente.setCantidad(acumulada);
+                for (int i = 1; i < activasDetalle.size(); i++) {
+                    liberarReserva(activasDetalle.get(i), "Reserva activa duplicada consolidada automaticamente");
+                }
+            }
 
-            int reservadoActual = existente.map(ReservaStockProducto::getCantidad).orElse(0);
+            int reservadoActual = existente != null && existente.getCantidad() != null ? existente.getCantidad() : 0;
             int totalActivoVariante = Optional.ofNullable(
                     reservaRepo.sumCantidadActivaPorVariante(idVariante)).orElse(0);
             int reservadoOtros = Math.max(totalActivoVariante - reservadoActual, 0);
@@ -73,7 +110,7 @@ public class ReservaService {
             int nuevaCantidad = Math.min(detalle.getCantidad(), libre);
 
             if (nuevaCantidad > 0) {
-                ReservaStockProducto reserva = existente.orElseGet(ReservaStockProducto::new);
+                ReservaStockProducto reserva = existente != null ? existente : new ReservaStockProducto();
                 if (reserva.getIdReserva() == null) {
                     reserva.setDetallePedido(detalle);
                     reserva.setVariante(detalle.getVariante());
@@ -84,18 +121,22 @@ public class ReservaService {
                 reserva.setFechaActualizacion(LocalDateTime.now());
                 reservaRepo.save(reserva);
                 totalReservado += nuevaCantidad;
-            } else if (existente.isPresent()) {
-                liberarReserva(existente.get(), "Sin stock libre para mantener la reserva");
+            } else if (existente != null) {
+                liberarReserva(existente, "Sin stock libre para mantener la reserva");
             }
         }
 
-        actualizarEstadoAtencion(pedido);
+        actualizarEstadoAtencion(pedidoActual);
         return totalReservado;
     }
 
     /**
-     * Renueva reservas de todos los pedidos aún no entregados. Se usa cuando
+     * Renueva reservas de todos los pedidos aun no entregados. Se usa cuando
      * ingresa stock por calidad o por un ajuste manual.
+     *
+     * Recorre IDs en orden estable y delega en reservarPedido(), que bloquea
+     * PEDIDO y luego INVENTARIO en orden de variante. Si un pedido cambia a
+     * ENTREGADO/CANCELADO antes de su turno, reservarPedido() lo omite.
      */
     @Transactional
     public int renovarReservasPendientes() {
@@ -103,6 +144,9 @@ public class ReservaService {
                 List.of("ENTREGADO", "CANCELADO"));
         int total = 0;
         for (Pedido pedido : pedidos) {
+            if (pedido == null || pedido.getIdPedido() == null) continue;
+            // Releer estado actual bajo lock lo hace reservarPedido(); aqui solo
+            // delegamos por ID para no reactivar estados obsoletos.
             total += reservarPedido(pedido);
         }
         return total;
@@ -128,35 +172,48 @@ public class ReservaService {
 
     @Transactional
     public void liberarPedido(Integer idPedido, String motivo) {
-        Pedido pedido = pedidoRepo.findById(idPedido).orElse(null);
+        Pedido pedido = pedidoRepo.findByIdForUpdate(idPedido).orElse(null);
         if (pedido == null) return;
+        entityManager.refresh(pedido, LockModeType.PESSIMISTIC_WRITE);
         if ("ENTREGADO".equals(pedido.getEstado())) {
             throw new IllegalArgumentException("No se puede liberar reservas de un pedido ya entregado.");
         }
         List<ReservaStockProducto> activas = reservaRepo
                 .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
                         idPedido, ReservaStockProducto.ESTADO_ACTIVA);
-        if (activas.isEmpty() && ATENCION_CANCELADO.equals(pedido.getEstadoAtencion())) {
+        if (activas.isEmpty() && (ATENCION_CANCELADO.equals(pedido.getEstadoAtencion()) || "CANCELADO".equals(pedido.getEstado()))) {
+            if (!ATENCION_CANCELADO.equals(pedido.getEstadoAtencion())) {
+                pedido.setEstadoAtencion(ATENCION_CANCELADO);
+                pedidoRepo.save(pedido);
+            }
             return; // ya liberado
         }
         for (ReservaStockProducto reserva : activas) {
             liberarReserva(reserva, motivo);
         }
-        pedido.setEstadoAtencion(ATENCION_CANCELADO);
-        pedidoRepo.save(pedido);
+        // No revivir un pedido que ya cambio de estado por otra transaccion.
+        if (!"ENTREGADO".equals(pedido.getEstado())) {
+            pedido.setEstadoAtencion(ATENCION_CANCELADO);
+            pedidoRepo.save(pedido);
+        }
     }
 
     @Transactional
     public void consumirPedido(Integer idPedido, String motivo) {
-        Pedido pedido = pedidoRepo.findById(idPedido).orElse(null);
+        Pedido pedido = pedidoRepo.findByIdForUpdate(idPedido).orElse(null);
         if (pedido == null) return;
+        entityManager.refresh(pedido, LockModeType.PESSIMISTIC_WRITE);
         if ("CANCELADO".equals(pedido.getEstado())) {
             throw new IllegalArgumentException("No se puede consumir reservas de un pedido cancelado.");
         }
         List<ReservaStockProducto> activas = reservaRepo
                 .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
                         idPedido, ReservaStockProducto.ESTADO_ACTIVA);
-        if (activas.isEmpty() && ATENCION_ENTREGADO.equals(pedido.getEstadoAtencion())) {
+        if (activas.isEmpty() && (ATENCION_ENTREGADO.equals(pedido.getEstadoAtencion()) || "ENTREGADO".equals(pedido.getEstado()))) {
+            if (!ATENCION_ENTREGADO.equals(pedido.getEstadoAtencion())) {
+                pedido.setEstadoAtencion(ATENCION_ENTREGADO);
+                pedidoRepo.save(pedido);
+            }
             return; // ya consumido
         }
         LocalDateTime ahora = LocalDateTime.now();
@@ -167,16 +224,15 @@ public class ReservaService {
             reserva.setMotivoLiberacion(motivo != null ? motivo : "Consumida al entregar el pedido");
             reservaRepo.save(reserva);
         }
-        pedido.setEstadoAtencion(ATENCION_ENTREGADO);
-        pedidoRepo.save(pedido);
+        if (!"CANCELADO".equals(pedido.getEstado())) {
+            pedido.setEstadoAtencion(ATENCION_ENTREGADO);
+            pedidoRepo.save(pedido);
+        }
     }
 
     @Transactional(readOnly = true)
     public int reservadoActivoDetalle(Integer idDetallePedido) {
-        return reservaRepo.findFirstByDetallePedidoIdDetallePedidoAndEstadoOrderByIdReservaDesc(
-                        idDetallePedido, ReservaStockProducto.ESTADO_ACTIVA)
-                .map(ReservaStockProducto::getCantidad)
-                .orElse(0);
+        return Optional.ofNullable(reservaRepo.sumCantidadActivaPorDetalle(idDetallePedido)).orElse(0);
     }
 
     /**
@@ -270,19 +326,26 @@ public class ReservaService {
     }
 
     /**
-     * Recalcula y persiste el estado de atención de un pedido.
+     * Recalcula y persiste el estado de atencion de un pedido.
      */
     @Transactional
     public void actualizarEstadoAtencion(Pedido pedido) {
-        if (pedido == null) return;
-        if ("ENTREGADO".equals(pedido.getEstado())) {
-            pedido.setEstadoAtencion(ATENCION_ENTREGADO);
-            pedidoRepo.save(pedido);
+        if (pedido == null || pedido.getIdPedido() == null) return;
+        Pedido actual = pedidoRepo.findByIdForUpdate(pedido.getIdPedido()).orElse(null);
+        if (actual == null) return;
+        entityManager.refresh(actual, LockModeType.PESSIMISTIC_WRITE);
+        if ("ENTREGADO".equals(actual.getEstado())) {
+            if (!ATENCION_ENTREGADO.equals(actual.getEstadoAtencion())) {
+                actual.setEstadoAtencion(ATENCION_ENTREGADO);
+                pedidoRepo.save(actual);
+            }
             return;
         }
-        if ("CANCELADO".equals(pedido.getEstado())) {
-            pedido.setEstadoAtencion(ATENCION_CANCELADO);
-            pedidoRepo.save(pedido);
+        if ("CANCELADO".equals(actual.getEstado())) {
+            if (!ATENCION_CANCELADO.equals(actual.getEstadoAtencion())) {
+                actual.setEstadoAtencion(ATENCION_CANCELADO);
+                pedidoRepo.save(actual);
+            }
             return;
         }
 
@@ -297,9 +360,9 @@ public class ReservaService {
         Map<Integer, Integer> enProduccion = new HashMap<>();
         Map<Integer, List<String>> ordenesActivas = new HashMap<>();
         List<OrdenProduccion> ordenes = ordenRepo.findByPedidoIdPedidoAndEstadoNotInOrderByFechaCreacionDesc(
-                pedido.getIdPedido(), List.of("COMPLETADA", "CANCELADA"));
+                actual.getIdPedido(), List.of("COMPLETADA", "CANCELADA"));
         for (OrdenProduccion orden : ordenes) {
-            ordenesActivas.computeIfAbsent(pedido.getIdPedido(), k -> new ArrayList<>()).add(orden.getCodigo());
+            ordenesActivas.computeIfAbsent(actual.getIdPedido(), k -> new ArrayList<>()).add(orden.getCodigo());
             for (DetalleOrdenProduccion det : orden.getDetalles()) {
                 enProduccion.merge(det.getVariante().getIdVariante(),
                         Math.max(det.getCantidadPendiente(), 0), Integer::sum);
@@ -307,13 +370,14 @@ public class ReservaService {
         }
         Set<Integer> modelosConFicha = new HashSet<>(fichaRepo.findModelosConFichaActiva());
 
-        List<PedidoAtencion> atenciones = construirAtencion(pedido, stock, reservadoTotal,
-                Map.of(pedido.getIdPedido(), enProduccion), ordenesActivas, modelosConFicha, null);
+        List<PedidoAtencion> atenciones = construirAtencion(actual, stock, reservadoTotal,
+                Map.of(actual.getIdPedido(), enProduccion), ordenesActivas, modelosConFicha, null);
         if (!atenciones.isEmpty()) {
             PedidoAtencion atencion = atenciones.get(0);
-            if (!Objects.equals(pedido.getEstadoAtencion(), atencion.estadoAtencion())) {
-                pedido.setEstadoAtencion(atencion.estadoAtencion());
-                pedidoRepo.save(pedido);
+            if (!"ENTREGADO".equals(actual.getEstado()) && !"CANCELADO".equals(actual.getEstado())
+                    && !Objects.equals(actual.getEstadoAtencion(), atencion.estadoAtencion())) {
+                actual.setEstadoAtencion(atencion.estadoAtencion());
+                pedidoRepo.save(actual);
             }
         }
     }

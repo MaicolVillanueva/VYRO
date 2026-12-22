@@ -213,7 +213,11 @@ public class PedidoService {
                     + "las entregas parciales no están soportadas.");
         }
 
-        for (DetallePedido detalle : pedido.getDetalles()) {
+        List<DetallePedido> detallesEntrega = new ArrayList<>(pedido.getDetalles());
+        detallesEntrega.sort(java.util.Comparator.comparing(
+                (DetallePedido d) -> d.getVariante() != null ? d.getVariante().getIdVariante() : Integer.MAX_VALUE,
+                java.util.Comparator.nullsLast(Integer::compareTo)));
+        for (DetallePedido detalle : detallesEntrega) {
             catalogoService.registrarMovimiento(
                     detalle.getVariante().getIdVariante(),
                     "SALIDA_ENTREGA_PEDIDO",

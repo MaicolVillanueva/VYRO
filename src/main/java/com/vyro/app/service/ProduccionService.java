@@ -669,9 +669,9 @@ public class ProduccionService {
             );
         }
 
-        // Ingresó stock aprobado: reasignar reservas de pedidos pendientes y
-        // recalcular su cobertura antes de decidir si están listos.
-        reservaService.renovarReservasPendientes();
+        // Ingreso stock aprobado: la renovacion de reservas pendientes se programa
+        // tras commit (desde CatalogoService.registrarMovimiento) para evitar
+        // invertir el orden de bloqueos inventario->pedido dentro de esta transaccion.
 
         // Actualizar avance de la orden de produccion (bloqueado para evitar sobreconteo)
         DetalleOrdenProduccion detalleBloqueado = detalleOpRepo.findByIdForUpdate(detalle.getIdDetalleOp())

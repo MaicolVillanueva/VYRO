@@ -19,6 +19,10 @@ public interface ReservaStockProductoRepository extends JpaRepository<ReservaSto
             Integer idDetallePedido, String estado);
 
     @EntityGraph(attributePaths = {"detallePedido", "variante"})
+    List<ReservaStockProducto> findByDetallePedidoIdDetallePedidoAndEstadoOrderByIdReservaAsc(
+            Integer idDetallePedido, String estado);
+
+    @EntityGraph(attributePaths = {"detallePedido", "variante"})
     List<ReservaStockProducto> findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
             Integer idPedido, String estado);
 
@@ -35,4 +39,12 @@ public interface ReservaStockProductoRepository extends JpaRepository<ReservaSto
     @Query("select r.variante.idVariante, coalesce(sum(r.cantidad), 0) from ReservaStockProducto r " +
            "where r.estado = 'ACTIVA' group by r.variante.idVariante")
     List<Object[]> sumCantidadActivaAgrupadaPorVariante();
+
+    @Query("select coalesce(sum(r.cantidad), 0) from ReservaStockProducto r " +
+           "where r.detallePedido.idDetallePedido = :idDetallePedido and r.estado = 'ACTIVA'")
+    Integer sumCantidadActivaPorDetalle(@Param("idDetallePedido") Integer idDetallePedido);
+
+    @Query("select count(r) from ReservaStockProducto r " +
+           "where r.detallePedido.idDetallePedido = :idDetallePedido and r.estado = 'ACTIVA'")
+    long countActivasPorDetalle(@Param("idDetallePedido") Integer idDetallePedido);
 }

@@ -35,6 +35,7 @@ class PedidoEstadoConcurrenciaTest {
 
     @Autowired private PedidoService pedidoService;
     @Autowired private com.vyro.app.service.VentaService ventaService;
+    @Autowired private com.vyro.app.service.ReservaService reservaService;
     @Autowired private PedidoRepository pedidoRepo;
     @Autowired private ClienteRepository clienteRepo;
     @Autowired private UsuarioRepository usuarioRepo;
@@ -401,5 +402,177 @@ class PedidoEstadoConcurrenciaTest {
             assertThat(movSalidasVenta).isZero();
             assertThat(movSalidasEntrega).isZero();
         }
+    }
+
+    @Test
+    @DisplayName("Dos cancelaciones simultaneas del mismo pedido: solo una aplica y no hay doble liberacion")
+    void dosCancelacionesSimultaneasSoloUnaAplica() throws Exception {
+        Pedido pedido = crearPedidoListoParaEntrega("CONC4");
+        Integer pedidoId = pedido.getIdPedido();
+        Integer varianteId = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow().getDetalles().get(0).getVariante().getIdVariante());
+        int stockInicial = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow().getStockActual());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Exception> tarea = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) return new IllegalStateException("timeout barrera");
+                try {
+                    pedidoService.cambiarEstado(pedidoId, "CANCELADO");
+                    return null;
+                } catch (Exception e) { return e; }
+            };
+            Future<Exception> f1 = pool.submit(tarea);
+            Future<Exception> f2 = pool.submit(tarea);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Exception e1 = f1.get(20, TimeUnit.SECONDS);
+            Exception e2 = f2.get(20, TimeUnit.SECONDS);
+
+            List<Exception> errores = java.util.stream.Stream.of(e1, e2).filter(java.util.Objects::nonNull).toList();
+            assertThat(errores).as("Exactamente una cancelacion debe fallar").hasSize(1);
+            assertThat(errores.get(0)).isInstanceOf(IllegalArgumentException.class);
+            assertThat(errores.get(0).getMessage()).containsIgnoringCase("cancelado");
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        Pedido actualizado = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow());
+        long reservasActivas = tx().execute(s -> reservaRepo.findAll().stream()
+                .filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido() != null
+                        && pedidoId.equals(r.getDetallePedido().getPedido().getIdPedido())).count());
+        long movSalidas = tx().execute(s -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento())).count());
+
+        assertThat(actualizado.getEstado()).isEqualTo("CANCELADO");
+        assertThat(inv.getStockActual()).isEqualTo(stockInicial);
+        assertThat(reservasActivas).isZero();
+        assertThat(movSalidas).isZero();
+    }
+
+    @Test
+    @DisplayName("Dos reservas simultaneas sobre las mismas existencias no reservan mas que el stock")
+    void dosReservasSimultaneasNoSobreReservan() throws Exception {
+        String suf = "RSCONC";
+        Usuario usuario = crearUsuario("rsuser");
+        record Ctx(Integer pedido1, Integer pedido2, Integer varianteId, int stock) {}
+        Ctx ctx = tx().execute(s -> {
+            Cliente c1 = new Cliente(); c1.setTipoDocumento("DNI"); c1.setNumeroDocumento("DNI1"+suf); c1.setNombreRazonSocial("Cli1 " + suf); c1.setTelefono("1"); c1.setEstado(true); c1 = clienteRepo.save(c1);
+            Cliente c2 = new Cliente(); c2.setTipoDocumento("DNI"); c2.setNumeroDocumento("DNI2"+suf); c2.setNombreRazonSocial("Cli2 " + suf); c2.setTelefono("2"); c2.setEstado(true); c2 = clienteRepo.save(c2);
+            Modelo modelo = new Modelo(); modelo.setCodigo("MOD-" + suf); modelo.setNombre("Modelo " + suf);
+            modelo.setPrecioBase(new BigDecimal("20")); modelo.setBasePrecioVenta("PAR"); modelo.setEstado(true); modelo = modeloRepo.save(modelo);
+            Talla talla = new Talla(); talla.setNombre("43"); talla.setOrden(43); talla.setEstado(true); talla = tallaRepo.save(talla);
+            Color color = new Color(); color.setNombre("AZ-" + suf); color.setCodigoHex("#0000FF"); color.setEstado(true); color = colorRepo.save(color);
+            ProductoVariante variante = new ProductoVariante();
+            variante.setModelo(modelo); variante.setTalla(talla); variante.setColor(color);
+            variante.setCodigoSku("SKU-" + suf); variante.setEstado(true); variante = varianteRepo.save(variante);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(variante); inv.setStockActual(5); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+
+            Pedido p1 = new Pedido(); p1.setCliente(c1); p1.setUsuario(usuario); p1.setCodigo("PED-" + suf + "1"); p1.setEstado("PENDIENTE");
+            p1.setSubtotal(new BigDecimal("100")); p1.setTotal(new BigDecimal("100"));
+            DetallePedido d1 = new DetallePedido(); d1.setVariante(variante); d1.setCantidad(5); d1.setPrecioOriginal(new BigDecimal("20.00000000")); d1.setBasePrecio("PAR"); d1.setPrecioUnitario(new BigDecimal("20.00000000")); d1.setSubtotal(new BigDecimal("100.00")); p1.agregarDetalle(d1);
+            p1 = pedidoRepo.save(p1);
+
+            Pedido p2 = new Pedido(); p2.setCliente(c2); p2.setUsuario(usuario); p2.setCodigo("PED-" + suf + "2"); p2.setEstado("PENDIENTE");
+            p2.setSubtotal(new BigDecimal("100")); p2.setTotal(new BigDecimal("100"));
+            DetallePedido d2 = new DetallePedido(); d2.setVariante(variante); d2.setCantidad(5); d2.setPrecioOriginal(new BigDecimal("20.00000000")); d2.setBasePrecio("PAR"); d2.setPrecioUnitario(new BigDecimal("20.00000000")); d2.setSubtotal(new BigDecimal("100.00")); p2.agregarDetalle(d2);
+            p2 = pedidoRepo.save(p2);
+            return new Ctx(p1.getIdPedido(), p2.getIdPedido(), variante.getIdVariante(), 5);
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch listo = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        try {
+            Callable<Integer> t1 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout barrera");
+                return tx().execute(s -> {
+                    Pedido p = pedidoRepo.findById(ctx.pedido1()).orElseThrow();
+                    p.getDetalles().forEach(d -> d.getVariante().getIdVariante());
+                    return reservaService.reservarPedido(p);
+                });
+            };
+            Callable<Integer> t2 = () -> {
+                listo.countDown();
+                if (!inicio.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout barrera");
+                return tx().execute(s -> {
+                    Pedido p = pedidoRepo.findById(ctx.pedido2()).orElseThrow();
+                    p.getDetalles().forEach(d -> d.getVariante().getIdVariante());
+                    return reservaService.reservarPedido(p);
+                });
+            };
+            Future<Integer> f1 = pool.submit(t1);
+            Future<Integer> f2 = pool.submit(t2);
+            assertThat(listo.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+            Integer r1 = f1.get(20, TimeUnit.SECONDS);
+            Integer r2 = f2.get(20, TimeUnit.SECONDS);
+            assertThat(r1 + r2).isEqualTo(5);
+        } finally {
+            pool.shutdown();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        int reservadaP1 = tx().execute(s -> reservaService.reservadoActivoDetalle(pedidoRepo.findById(ctx.pedido1()).orElseThrow().getDetalles().get(0).getIdDetallePedido()));
+        int reservadaP2 = tx().execute(s -> reservaService.reservadoActivoDetalle(pedidoRepo.findById(ctx.pedido2()).orElseThrow().getDetalles().get(0).getIdDetallePedido()));
+        int stock = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow().getStockActual());
+        long reservasActivas = tx().execute(s -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado())).count());
+
+        assertThat(reservadaP1 + reservadaP2).isEqualTo(5);
+        assertThat(reservadaP1).isIn(0, 5);
+        assertThat(reservadaP2).isIn(0, 5);
+        assertThat(stock).isEqualTo(5); // reservar no descuenta stock fisico
+        assertThat(reservasActivas).isLessThanOrEqualTo(2); // una por pedido como maximo
+    }
+
+    @Test
+    @DisplayName("Liberacion de reserva ya procesada (pedido entregado) se rechaza con error de negocio")
+    void liberacionReservaYaProcesadaRechaza() throws Exception {
+        Pedido pedido = crearPedidoListoParaEntrega("CONC5");
+        Integer pedidoId = pedido.getIdPedido();
+        pedidoService.entregarPedido(pedidoId, "peduserCONC5");
+
+        Pedido entregado = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow());
+        assertThat(entregado.getEstado()).isEqualTo("ENTREGADO");
+
+        // reintento de liberacion sobre pedido ya entregado debe fallar
+        assertThatThrownBy(() -> reservaService.liberarPedido(pedidoId, "intento invalido"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("entregado");
+
+        Pedido despues = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow());
+        assertThat(despues.getEstado()).isEqualTo("ENTREGADO");
+        assertThat(despues.getEstadoAtencion()).isEqualTo("ENTREGADO");
+    }
+
+    @Test
+    @DisplayName("Reintento de entrega ya procesada falla con error de negocio y no duplica movimientos")
+    void reintentoEntregaYaProcesadaFalla() throws Exception {
+        Pedido pedido = crearPedidoListoParaEntrega("CONC6");
+        Integer pedidoId = pedido.getIdPedido();
+        Integer varianteId = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow().getDetalles().get(0).getVariante().getIdVariante());
+        int stockInicial = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow().getStockActual());
+
+        pedidoService.entregarPedido(pedidoId, "peduserCONC6");
+
+        assertThatThrownBy(() -> pedidoService.entregarPedido(pedidoId, "peduserCONC6"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("entregado");
+
+        Pedido actualizado = tx().execute(s -> pedidoRepo.findById(pedidoId).orElseThrow());
+        InventarioProducto inv = tx().execute(s -> inventarioProductoRepo.findByVarianteIdVariante(varianteId).orElseThrow());
+        long salidas = tx().execute(s -> movimientoProductoRepo.findAll().stream()
+                .filter(m -> "SALIDA_ENTREGA_PEDIDO".equals(m.getTipoMovimiento())).count());
+        long reservasActivas = tx().execute(s -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado())).count());
+
+        assertThat(actualizado.getEstado()).isEqualTo("ENTREGADO");
+        assertThat(inv.getStockActual()).isEqualTo(stockInicial - 5);
+        assertThat(salidas).isEqualTo(1);
+        assertThat(reservasActivas).isZero();
     }
 }

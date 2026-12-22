@@ -130,9 +130,15 @@ public class ReservaService {
     public void liberarPedido(Integer idPedido, String motivo) {
         Pedido pedido = pedidoRepo.findById(idPedido).orElse(null);
         if (pedido == null) return;
+        if ("ENTREGADO".equals(pedido.getEstado())) {
+            throw new IllegalArgumentException("No se puede liberar reservas de un pedido ya entregado.");
+        }
         List<ReservaStockProducto> activas = reservaRepo
                 .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
                         idPedido, ReservaStockProducto.ESTADO_ACTIVA);
+        if (activas.isEmpty() && ATENCION_CANCELADO.equals(pedido.getEstadoAtencion())) {
+            return; // ya liberado
+        }
         for (ReservaStockProducto reserva : activas) {
             liberarReserva(reserva, motivo);
         }
@@ -144,9 +150,15 @@ public class ReservaService {
     public void consumirPedido(Integer idPedido, String motivo) {
         Pedido pedido = pedidoRepo.findById(idPedido).orElse(null);
         if (pedido == null) return;
+        if ("CANCELADO".equals(pedido.getEstado())) {
+            throw new IllegalArgumentException("No se puede consumir reservas de un pedido cancelado.");
+        }
         List<ReservaStockProducto> activas = reservaRepo
                 .findByDetallePedidoPedidoIdPedidoAndEstadoOrderByIdReservaAsc(
                         idPedido, ReservaStockProducto.ESTADO_ACTIVA);
+        if (activas.isEmpty() && ATENCION_ENTREGADO.equals(pedido.getEstadoAtencion())) {
+            return; // ya consumido
+        }
         LocalDateTime ahora = LocalDateTime.now();
         for (ReservaStockProducto reserva : activas) {
             reserva.setEstado(ReservaStockProducto.ESTADO_CONSUMIDA);

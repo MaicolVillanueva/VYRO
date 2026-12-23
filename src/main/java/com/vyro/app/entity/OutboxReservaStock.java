@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 public class OutboxReservaStock {
 
     public static final String ESTADO_PENDIENTE = "PENDIENTE";
+    public static final String ESTADO_EN_PROCESO = "EN_PROCESO";
     public static final String ESTADO_PROCESADO = "PROCESADO";
     public static final String ESTADO_FALLIDO = "FALLIDO";
 
@@ -46,6 +47,15 @@ public class OutboxReservaStock {
     @Column(name = "locked_by", length = 100)
     private String lockedBy;
 
+    @Column(name = "claim_token", length = 36)
+    private String claimToken;
+
+    @Column(name = "next_attempt_at")
+    private LocalDateTime nextAttemptAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
     public Long getIdOutbox() { return idOutbox; }
     public Long getIdMovimientoProducto() { return idMovimientoProducto; }
     public void setIdMovimientoProducto(Long idMovimientoProducto) { this.idMovimientoProducto = idMovimientoProducto; }
@@ -67,4 +77,10 @@ public class OutboxReservaStock {
     public void setLockedAt(LocalDateTime lockedAt) { this.lockedAt = lockedAt; }
     public String getLockedBy() { return lockedBy; }
     public void setLockedBy(String lockedBy) { this.lockedBy = lockedBy; }
+    public String getClaimToken() { return claimToken; }
+    public void setClaimToken(String claimToken) { this.claimToken = claimToken; }
+    public LocalDateTime getNextAttemptAt() { return nextAttemptAt; }
+    public void setNextAttemptAt(LocalDateTime nextAttemptAt) { this.nextAttemptAt = nextAttemptAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

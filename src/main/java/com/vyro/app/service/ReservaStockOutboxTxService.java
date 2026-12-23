@@ -10,12 +10,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class ReservaStockOutboxTxService {
 
     private static final Logger log = LoggerFactory.getLogger(ReservaStockOutboxTxService.class);
     static final int MAX_ERROR = 1000;
+    static final int MAX_INTENTOS = 5;
+    static final int LEASE_MINUTOS = 5;
 
     private final OutboxReservaStockRepository repo;
 
@@ -30,55 +33,92 @@ public class ReservaStockOutboxTxService {
         if (existente.isPresent()) {
             return existente.get();
         }
+        LocalDateTime ahora = LocalDateTime.now();
         OutboxReservaStock out = new OutboxReservaStock();
         out.setIdMovimientoProducto(idMovimiento);
         out.setIdVariante(idVariante);
         out.setTipoMovimiento(tipoMovimiento);
         out.setEstado(OutboxReservaStock.ESTADO_PENDIENTE);
         out.setIntentos(0);
-        out.setCreatedAt(LocalDateTime.now());
+        out.setCreatedAt(ahora);
+        out.setUpdatedAt(ahora);
+        out.setNextAttemptAt(ahora);
         return repo.saveAndFlush(out);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public OutboxReservaStock reclamar(Long outboxId, String worker) {
         LocalDateTime ahora = LocalDateTime.now();
-        LocalDateTime umbral = ahora.minusMinutes(5);
-        int updated = repo.reclamar(outboxId, ahora, worker, umbral);
+        LocalDateTime umbral = ahora.minusMinutes(LEASE_MINUTOS);
+        String token = UUID.randomUUID().toString();
+        int updated = repo.reclamar(outboxId, ahora, worker, token, umbral, MAX_INTENTOS);
         if (updated != 1) {
             return null;
         }
-        return repo.findById(outboxId).orElse(null);
+        OutboxReservaStock claimed = repo.findById(outboxId).orElse(null);
+        if (claimed != null) {
+            log.info("Outbox reclamado: id={}, movimiento={}, variante={}, intento={}, token={}, worker={}",
+                    claimed.getIdOutbox(), claimed.getIdMovimientoProducto(), claimed.getIdVariante(),
+                    claimed.getIntentos(), claimed.getClaimToken(), worker);
+        }
+        return claimed;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void marcarProcesado(Long outboxId) {
-        OutboxReservaStock out = repo.findById(outboxId).orElse(null);
-        if (out == null) return;
-        out.setEstado(OutboxReservaStock.ESTADO_PROCESADO);
-        out.setProcessedAt(LocalDateTime.now());
-        out.setUltimoError(null);
-        out.setLockedAt(null);
-        out.setLockedBy(null);
-        repo.save(out);
+    public boolean marcarProcesado(Long outboxId, String claimToken) {
+        LocalDateTime ahora = LocalDateTime.now();
+        int updated = repo.marcarProcesado(outboxId, claimToken, ahora);
+        if (updated != 1) {
+            log.warn("No se marco PROCESADO outbox {}: propiedad perdida o estado no elegible (token={})", outboxId, claimToken);
+            return false;
+        }
+        log.info("Outbox procesado: id={}, token={}", outboxId, claimToken);
+        return true;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void marcarFallido(Long outboxId, String error) {
-        OutboxReservaStock out = repo.findById(outboxId).orElse(null);
-        if (out == null) return;
-        out.setEstado(OutboxReservaStock.ESTADO_FALLIDO);
-        out.setUltimoError(truncar(error));
-        out.setLockedAt(null);
-        out.setLockedBy(null);
-        repo.save(out);
-        log.error("Outbox {} marcado FALLIDO (movimiento={}, variante={}, intentos={}): {}",
-                outboxId, out.getIdMovimientoProducto(), out.getIdVariante(), out.getIntentos(), out.getUltimoError());
+    public boolean marcarFallido(Long outboxId, String claimToken, String error) {
+        OutboxReservaStock actual = repo.findById(outboxId).orElse(null);
+        if (actual == null) {
+            log.warn("No se marco FALLIDO outbox {}: no existe (token={})", outboxId, claimToken);
+            return false;
+        }
+        int intentos = actual.getIntentos() == null ? 0 : actual.getIntentos();
+        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime nextAttemptAt = calcularNextAttempt(intentos, ahora);
+        String errorTruncado = truncar(error);
+        int updated = repo.marcarFallido(outboxId, claimToken, ahora, errorTruncado, nextAttemptAt);
+        if (updated != 1) {
+            log.warn("No se marco FALLIDO outbox {}: propiedad perdida o estado no elegible (token={}, intentos={})",
+                    outboxId, claimToken, intentos);
+            return false;
+        }
+        if (nextAttemptAt == null) {
+            log.error("Outbox agotado (requiere intervencion): id={}, movimiento={}, variante={}, intentos={}, ultimoError={}",
+                    outboxId, actual.getIdMovimientoProducto(), actual.getIdVariante(), intentos, errorTruncado);
+        } else {
+            log.warn("Outbox fallido reintentable: id={}, movimiento={}, variante={}, intentos={}, nextAttemptAt={}, ultimoError={}",
+                    outboxId, actual.getIdMovimientoProducto(), actual.getIdVariante(), intentos, nextAttemptAt, errorTruncado);
+        }
+        return true;
     }
 
     @Transactional(readOnly = true)
     public Optional<OutboxReservaStock> findById(Long id) {
         return repo.findById(id);
+    }
+
+    LocalDateTime calcularNextAttempt(int intentos, LocalDateTime ahora) {
+        // intentos ya fue incrementado al reclamar. 1->1m,2->2m,3->4m,4->8m,5+->agotado
+        if (intentos >= MAX_INTENTOS) return null;
+        long minutos = switch (intentos) {
+            case 1 -> 1L;
+            case 2 -> 2L;
+            case 3 -> 4L;
+            case 4 -> 8L;
+            default -> 8L;
+        };
+        return ahora.plusMinutes(minutos);
     }
 
     private String truncar(String s) {

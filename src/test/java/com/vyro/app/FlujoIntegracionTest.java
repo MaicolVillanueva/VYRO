@@ -216,8 +216,8 @@ class FlujoIntegracionTest {
         produccionService.registrarControlCalidad(
                 lote.getIdLote(), 12, 0, 0, null,
                 "Lote aprobado", usuario.getNombreUsuario());
-        // En produccion la renovacion corre por listener AFTER_COMMIT; en test @Transactional se dispara manualmente.
-        reservaService.renovarReservasPendientes();
+        // En produccion la renovacion corre por listener AFTER_COMMIT/outbox; en test @Transactional se reserva el pedido en la tx actual.
+        reservaService.reservarPedido(pedidoRepo.findById(pedido.getIdPedido()).orElseThrow());
 
         LoteProduccion loteTerminado = loteRepo.findById(lote.getIdLote()).orElseThrow();
         assertThat(loteTerminado.getEstado()).isEqualTo("TERMINADO");

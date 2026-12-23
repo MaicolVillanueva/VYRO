@@ -14,19 +14,40 @@ public interface OutboxReservaStockRepository extends JpaRepository<OutboxReserv
     Optional<OutboxReservaStock> findByIdMovimientoProducto(Long idMovimientoProducto);
 
     @Query("SELECT o FROM OutboxReservaStock o " +
-            "WHERE o.estado IN ('PENDIENTE','FALLIDO') " +
+            "WHERE ((o.estado = 'PENDIENTE' OR (o.estado = 'FALLIDO' AND o.intentos < :maxIntentos)) " +
+            "       AND (o.nextAttemptAt IS NULL OR o.nextAttemptAt <= :ahora)) " +
             "   OR (o.estado = 'EN_PROCESO' AND o.lockedAt < :umbral) " +
             "ORDER BY o.createdAt ASC, o.idOutbox ASC")
-    List<OutboxReservaStock> findPendientes(@Param("umbral") LocalDateTime umbral, Pageable pageable);
+    List<OutboxReservaStock> findPendientes(@Param("ahora") LocalDateTime ahora,
+                                            @Param("umbral") LocalDateTime umbral,
+                                            @Param("maxIntentos") int maxIntentos,
+                                            Pageable pageable);
 
     @Modifying(clearAutomatically = false, flushAutomatically = false)
-    @Query("UPDATE OutboxReservaStock o SET o.estado='EN_PROCESO', o.lockedAt=:ahora, o.lockedBy=:worker, o.intentos=o.intentos+1 " +
+    @Query("UPDATE OutboxReservaStock o SET o.estado='EN_PROCESO', o.lockedAt=:ahora, o.lockedBy=:worker, " +
+            "o.claimToken=:token, o.intentos=o.intentos+1, o.updatedAt=:ahora, o.nextAttemptAt=null " +
             "WHERE o.idOutbox=:id AND (" +
-            "   o.estado IN ('PENDIENTE','FALLIDO') " +
-            "   OR (o.estado='EN_PROCESO' AND o.lockedAt < :umbral)" +
+            "   ((o.estado='PENDIENTE' OR (o.estado='FALLIDO' AND o.intentos < :maxIntentos)) " +
+            "     AND (o.nextAttemptAt IS NULL OR o.nextAttemptAt <= :ahora)) " +
+            "   OR (o.estado='EN_PROCESO' AND o.lockedAt < :umbral AND o.intentos < :maxIntentos)" +
             ")")
     int reclamar(@Param("id") Long id,
                  @Param("ahora") LocalDateTime ahora,
                  @Param("worker") String worker,
-                 @Param("umbral") LocalDateTime umbral);
+                 @Param("token") String token,
+                 @Param("umbral") LocalDateTime umbral,
+                 @Param("maxIntentos") int maxIntentos);
+
+    @Modifying(clearAutomatically = false, flushAutomatically = false)
+    @Query("UPDATE OutboxReservaStock o SET o.estado='PROCESADO', o.processedAt=:ahora, o.updatedAt=:ahora, " +
+            "o.ultimoError=null, o.lockedAt=null, o.lockedBy=null, o.claimToken=null, o.nextAttemptAt=null " +
+            "WHERE o.idOutbox=:id AND o.estado='EN_PROCESO' AND o.claimToken=:token")
+    int marcarProcesado(@Param("id") Long id, @Param("token") String token, @Param("ahora") LocalDateTime ahora);
+
+    @Modifying(clearAutomatically = false, flushAutomatically = false)
+    @Query("UPDATE OutboxReservaStock o SET o.estado='FALLIDO', o.updatedAt=:ahora, o.ultimoError=:error, " +
+            "o.lockedAt=null, o.lockedBy=null, o.claimToken=null, o.nextAttemptAt=:nextAttemptAt " +
+            "WHERE o.idOutbox=:id AND o.estado='EN_PROCESO' AND o.claimToken=:token")
+    int marcarFallido(@Param("id") Long id, @Param("token") String token, @Param("ahora") LocalDateTime ahora,
+                      @Param("error") String error, @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
 }

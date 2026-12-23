@@ -142,12 +142,17 @@ public class ReservaService {
     /**
      * Renueva reservas de todos los pedidos aun no entregados.
      * Cada pedido se procesa en una transaccion independiente para no mantener
-     * bloqueos largos ni una tx gigante. Si ya existe una tx activa (p.ej. tests
-     * @Transactional), procesa en la tx actual para poder ver cambios no commiteados.
+     * bloqueos largos ni una tx gigante.
+     *
+     * No debe ejecutarse dentro de una transaccion activa: usaria la misma tx
+     * y podria ver datos no confirmados / retener bloqueos. Usar
+     * ReservaStockOutboxProcessor.renovarTodosPendientesManual() o el outbox.
      */
     public int renovarReservasPendientes() {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            return renovarReservasPendientesEnTxActual();
+            throw new IllegalStateException(
+                    "renovarReservasPendientes() no debe ejecutarse dentro de una transaccion activa. "
+                    + "Use ReservaStockOutboxProcessor.renovarTodosPendientesManual() o procese por pedido con ReservaPedidoRenovador.");
         }
         List<Integer> ids = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
                         List.of("ENTREGADO", "CANCELADO"))
@@ -165,17 +170,6 @@ public class ReservaService {
                 org.slf4j.LoggerFactory.getLogger(ReservaService.class)
                         .error("Error renovando reservas del pedido {} (aislado, se continua)", pedidoId, e);
             }
-        }
-        return total;
-    }
-
-    private int renovarReservasPendientesEnTxActual() {
-        List<Pedido> pedidos = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
-                List.of("ENTREGADO", "CANCELADO"));
-        int total = 0;
-        for (Pedido pedido : pedidos) {
-            if (pedido == null || pedido.getIdPedido() == null) continue;
-            total += reservarPedido(pedido);
         }
         return total;
     }

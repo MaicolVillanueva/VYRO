@@ -39,6 +39,7 @@ class PedidoEstadoConcurrenciaTest {
     @Autowired private com.vyro.app.service.CatalogoService catalogoService;
     @Autowired private com.vyro.app.repository.OutboxReservaStockRepository outboxRepo;
     @Autowired private com.vyro.app.service.ReservaStockOutboxProcessor outboxProcessor;
+    @Autowired private com.vyro.app.service.ReservaStockOutboxTxService outboxTxService;
     @Autowired private PedidoRepository pedidoRepo;
     @Autowired private ClienteRepository clienteRepo;
     @Autowired private UsuarioRepository usuarioRepo;
@@ -1064,7 +1065,7 @@ class PedidoEstadoConcurrenciaTest {
     @DisplayName("Renovacion por pedido aislada: un pedido fallido no bloquea a los demas")
     void renovacionAisladaPorPedidoContinuaAnteFallo() throws Exception {
         Usuario usuario = crearUsuario("aislouser");
-        record Ctx(Integer pedidoOkId, Integer pedidoFailId, Integer detalleOkId, Integer varianteOkId) {}
+        record Ctx(Integer pedidoOkId, Integer pedidoFailId, Integer detalleOkId) {}
         Ctx ctx = tx().execute(s -> {
             Cliente c = new Cliente(); c.setTipoDocumento("DNI"); c.setNumeroDocumento("DNI-AIS1"); c.setNombreRazonSocial("Cliente AIS1"); c.setTelefono("1"); c.setEstado(true); c = clienteRepo.save(c);
             Modelo m = new Modelo(); m.setCodigo("MOD-AIS1"); m.setNombre("Modelo AIS1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
@@ -1074,7 +1075,7 @@ class PedidoEstadoConcurrenciaTest {
             ProductoVariante vOk = new ProductoVariante(); vOk.setModelo(m); vOk.setTalla(t1); vOk.setColor(co); vOk.setCodigoSku("SKU-AIS1-OK"); vOk.setEstado(true); vOk = varianteRepo.save(vOk);
             ProductoVariante vFail = new ProductoVariante(); vFail.setModelo(m); vFail.setTalla(t2); vFail.setColor(co); vFail.setCodigoSku("SKU-AIS1-FAIL"); vFail.setEstado(true); vFail = varianteRepo.save(vFail);
             InventarioProducto invOk = new InventarioProducto(); invOk.setVariante(vOk); invOk.setStockActual(5); invOk.setStockMinimo(0); inventarioProductoRepo.save(invOk);
-            // vFail sin inventario => reservarPedido fallara para ese pedido
+            InventarioProducto invFail = new InventarioProducto(); invFail.setVariante(vFail); invFail.setStockActual(2); invFail.setStockMinimo(0); inventarioProductoRepo.save(invFail);
 
             Pedido pOk = new Pedido(); pOk.setCliente(c); pOk.setUsuario(usuario); pOk.setCodigo("PED-AIS-OK"); pOk.setEstado("PENDIENTE"); pOk.setEstadoAtencion("PENDIENTE_PRODUCCION");
             pOk.setSubtotal(new BigDecimal("100")); pOk.setTotal(new BigDecimal("100"));
@@ -1082,26 +1083,208 @@ class PedidoEstadoConcurrenciaTest {
             pOk = pedidoRepo.save(pOk);
 
             Pedido pFail = new Pedido(); pFail.setCliente(c); pFail.setUsuario(usuario); pFail.setCodigo("PED-AIS-FAIL"); pFail.setEstado("PENDIENTE"); pFail.setEstadoAtencion("PENDIENTE_PRODUCCION");
-            pFail.setSubtotal(new BigDecimal("100")); pFail.setTotal(new BigDecimal("100"));
+            pFail.setSubtotal(new BigDecimal("40")); pFail.setTotal(new BigDecimal("40"));
             DetallePedido dFail = new DetallePedido(); dFail.setVariante(vFail); dFail.setCantidad(2); dFail.setPrecioOriginal(new BigDecimal("20.00000000")); dFail.setBasePrecio("PAR"); dFail.setPrecioUnitario(new BigDecimal("20.00000000")); dFail.setSubtotal(new BigDecimal("40.00")); pFail.agregarDetalle(dFail);
             pFail = pedidoRepo.save(pFail);
-            return new Ctx(pOk.getIdPedido(), pFail.getIdPedido(), dOk.getIdDetallePedido(), vOk.getIdVariante());
+            return new Ctx(pOk.getIdPedido(), pFail.getIdPedido(), dOk.getIdDetallePedido());
         });
 
-        // Renovacion manual usa el procesador por pedido (tx independiente por pedido)
-        // No debe lanzar aunque un pedido falle; el pedido sano debe quedar reservado.
-        int total = outboxProcessor.renovarTodosPendientesManual();
+        // Renovador controlado: fallo real en pedidoFail dentro de tx REQUIRES_NEW independiente.
+        com.vyro.app.service.ReservaPedidoRenovador stub = new com.vyro.app.service.ReservaPedidoRenovador(pedidoRepo, reservaService) {
+            @Override
+            public int renovarPedidoNuevaTxResultado(Integer pedidoId, Long outboxId) {
+                if (pedidoId != null && pedidoId.equals(ctx.pedidoFailId())) {
+                    TransactionTemplate tpl = new TransactionTemplate(txManager);
+                    tpl.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    tpl.execute(status -> {
+                        // cambio parcial que debe revertirse por rollback
+                        Pedido p = pedidoRepo.findById(pedidoId).orElseThrow();
+                        p.setEstadoAtencion("RESERVA_PARCIAL");
+                        pedidoRepo.save(p);
+                        throw new RuntimeException("Fallo controlado de prueba para pedido " + pedidoId);
+                    });
+                }
+                return super.renovarPedidoNuevaTxResultado(pedidoId, outboxId);
+            }
+        };
+        com.vyro.app.service.ReservaStockOutboxProcessor processorLocal =
+                new com.vyro.app.service.ReservaStockOutboxProcessor(outboxRepo, outboxTxService, stub, pedidoRepo);
+
+        int total = processorLocal.renovarTodosPendientesManual();
 
         int reservadaOk = tx().execute(s -> reservaService.reservadoActivoDetalle(ctx.detalleOkId()));
         Pedido pedidoOk = tx().execute(s -> pedidoRepo.findById(ctx.pedidoOkId()).orElseThrow());
         Pedido pedidoFail = tx().execute(s -> pedidoRepo.findById(ctx.pedidoFailId()).orElseThrow());
-        // pedido fallido no debe haber quedado reservado
         long reservasFail = tx().execute(s -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido()!=null && ctx.pedidoFailId().equals(r.getDetallePedido().getPedido().getIdPedido())).count());
 
         assertThat(reservadaOk).as("pedido sano debe reservarse pese a fallo aislado").isEqualTo(5);
         assertThat(pedidoOk.getEstadoAtencion()).isEqualTo("LISTO_PARA_ENTREGA");
-        assertThat(reservasFail).isZero();
         assertThat(pedidoFail.getEstado()).isEqualTo("PENDIENTE");
+        assertThat(pedidoFail.getEstadoAtencion()).as("rollback de tx fallida no debe dejar cambio parcial").isEqualTo("PENDIENTE_PRODUCCION");
+        assertThat(reservasFail).isZero();
         assertThat(total).isGreaterThanOrEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("Outbox claim: solo un worker reclama el mismo evento")
+    void outboxSoloUnWorkerReclama() throws Exception {
+        Usuario usuario = crearUsuario("claim1");
+        record Ctx(Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Modelo m = new Modelo(); m.setCodigo("MOD-CL1"); m.setNombre("Modelo CL1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("61"); t.setOrden(61); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("CL-A"); co.setCodigoHex("#616161"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-CL1"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("claim test"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(out.getIdOutbox());
+        });
+
+        com.vyro.app.entity.OutboxReservaStock c1 = outboxTxService.reclamar(ctx.outboxId(), "worker-A");
+        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-B");
+
+        assertThat(c1).isNotNull();
+        assertThat(c1.getClaimToken()).isNotBlank();
+        assertThat(c2).as("segundo worker no debe reclamar evento ya EN_PROCESO").isNull();
+        com.vyro.app.entity.OutboxReservaStock enBd = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(enBd.getEstado()).isEqualTo("EN_PROCESO");
+        assertThat(enBd.getClaimToken()).isEqualTo(c1.getClaimToken());
+        assertThat(enBd.getIntentos()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Outbox: worker antiguo pierde propiedad tras reclamo vencido")
+    void outboxWorkerAntiguoPierdePropiedad() throws Exception {
+        Usuario usuario = crearUsuario("claim2");
+        record Ctx(Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Modelo m = new Modelo(); m.setCodigo("MOD-CL2"); m.setNombre("Modelo CL2"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("62"); t.setOrden(62); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("CL-B"); co.setCodigoHex("#626262"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-CL2"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("claim stale"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(out.getIdOutbox());
+        });
+
+        com.vyro.app.entity.OutboxReservaStock c1 = outboxTxService.reclamar(ctx.outboxId(), "worker-A");
+        assertThat(c1).isNotNull();
+        String tokenA = c1.getClaimToken();
+
+        tx().executeWithoutResult(s -> {
+            com.vyro.app.entity.OutboxReservaStock out = outboxRepo.findById(ctx.outboxId()).orElseThrow();
+            out.setLockedAt(java.time.LocalDateTime.now().minusMinutes(10));
+            outboxRepo.save(out);
+        });
+
+        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-B");
+        assertThat(c2).as("worker B debe recuperar lease vencido").isNotNull();
+        assertThat(c2.getClaimToken()).isNotEqualTo(tokenA);
+
+        boolean viejoProceso = outboxTxService.marcarProcesado(ctx.outboxId(), tokenA);
+        assertThat(viejoProceso).as("worker antiguo no debe marcar PROCESADO").isFalse();
+
+        com.vyro.app.entity.OutboxReservaStock enBd = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(enBd.getEstado()).isEqualTo("EN_PROCESO");
+        assertThat(enBd.getClaimToken()).isEqualTo(c2.getClaimToken());
+
+        boolean nuevoProceso = outboxTxService.marcarProcesado(ctx.outboxId(), c2.getClaimToken());
+        assertThat(nuevoProceso).isTrue();
+        com.vyro.app.entity.OutboxReservaStock finalOut = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(finalOut.getEstado()).isEqualTo("PROCESADO");
+        assertThat(finalOut.getClaimToken()).isNull();
+    }
+
+    @Test
+    @DisplayName("Outbox: maximo de reintentos aplica backoff y se agota")
+    void outboxMaximoReintentos() throws Exception {
+        Usuario usuario = crearUsuario("retry1");
+        record Ctx(Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Modelo m = new Modelo(); m.setCodigo("MOD-RT1"); m.setNombre("Modelo RT1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("63"); t.setOrden(63); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("RT-A"); co.setCodigoHex("#636363"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-RT1"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("retry test"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(out.getIdOutbox());
+        });
+
+        for (int i = 1; i <= 5; i++) {
+            com.vyro.app.entity.OutboxReservaStock claimed = outboxTxService.reclamar(ctx.outboxId(), "worker-retry");
+            assertThat(claimed).as("debe reclamar intento " + i).isNotNull();
+            assertThat(claimed.getIntentos()).isEqualTo(i);
+            boolean failed = outboxTxService.marcarFallido(ctx.outboxId(), claimed.getClaimToken(), "fallo controlado " + i);
+            assertThat(failed).isTrue();
+            com.vyro.app.entity.OutboxReservaStock after = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+            assertThat(after.getEstado()).isEqualTo("FALLIDO");
+            assertThat(after.getIntentos()).isEqualTo(i);
+            assertThat(after.getUltimoError()).contains("fallo controlado " + i);
+            if (i < 5) {
+                assertThat(after.getNextAttemptAt()).as("intento %d debe programar reintento", i).isNotNull();
+                final long minutosEsperados = switch (i) { case 1 -> 1L; case 2 -> 2L; case 3 -> 4L; case 4 -> 8L; default -> 0L; };
+                assertThat(after.getNextAttemptAt()).isAfter(java.time.LocalDateTime.now().plusMinutes(minutosEsperados).minusSeconds(30));
+                tx().executeWithoutResult(s -> {
+                    com.vyro.app.entity.OutboxReservaStock out = outboxRepo.findById(ctx.outboxId()).orElseThrow();
+                    out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+                    outboxRepo.save(out);
+                });
+            }
+        }
+
+        com.vyro.app.entity.OutboxReservaStock agotado = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(agotado.getIntentos()).isEqualTo(5);
+        assertThat(agotado.getNextAttemptAt()).as("intento 5 no debe reintentar automaticamente").isNull();
+        com.vyro.app.entity.OutboxReservaStock sexto = outboxTxService.reclamar(ctx.outboxId(), "worker-retry");
+        assertThat(sexto).as("evento agotado no debe reclamarse automaticamente").isNull();
+    }
+
+    @Test
+    @DisplayName("Outbox scheduler batch recupera pendiente y procesa reservas")
+    void outboxSchedulerBatchRecuperaPendiente() throws Exception {
+        Usuario usuario = crearUsuario("scheduser");
+        record Ctx(Integer pedidoId, Integer detalleId, Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Cliente c = new Cliente(); c.setTipoDocumento("DNI"); c.setNumeroDocumento("DNI-SCH1"); c.setNombreRazonSocial("Cliente SCH1"); c.setTelefono("1"); c.setEstado(true); c = clienteRepo.save(c);
+            Modelo m = new Modelo(); m.setCodigo("MOD-SCH1"); m.setNombre("Modelo SCH1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("64"); t.setOrden(64); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("SC-A"); co.setCodigoHex("#646464"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-SCH1"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(3); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            Pedido p = new Pedido(); p.setCliente(c); p.setUsuario(usuario); p.setCodigo("PED-SCH1"); p.setEstado("PENDIENTE"); p.setEstadoAtencion("PENDIENTE_PRODUCCION");
+            p.setSubtotal(new BigDecimal("60")); p.setTotal(new BigDecimal("60"));
+            DetallePedido d = new DetallePedido(); d.setVariante(v); d.setCantidad(3); d.setPrecioOriginal(new BigDecimal("20.00000000")); d.setBasePrecio("PAR"); d.setPrecioUnitario(new BigDecimal("20.00000000")); d.setSubtotal(new BigDecimal("60.00")); p.agregarDetalle(d);
+            p = pedidoRepo.save(p);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(3); mov.setStockAnterior(0); mov.setStockNuevo(3); mov.setMotivo("Ingreso scheduler"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(p.getIdPedido(), d.getIdDetallePedido(), out.getIdOutbox());
+        });
+
+        int procesados = outboxProcessor.procesarPendientes("TEST_SCHEDULER_BATCH");
+        assertThat(procesados).isGreaterThanOrEqualTo(1);
+
+        Pedido actualizado = tx().execute(s -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
+        int reservada = tx().execute(s -> reservaService.reservadoActivoDetalle(ctx.detalleId()));
+        com.vyro.app.entity.OutboxReservaStock outbox = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(reservada).isEqualTo(3);
+        assertThat(actualizado.getEstadoAtencion()).isEqualTo("LISTO_PARA_ENTREGA");
+        assertThat(outbox.getEstado()).isEqualTo("PROCESADO");
+        assertThat(outbox.getProcessedAt()).isNotNull();
+        assertThat(outbox.getIntentos()).isEqualTo(1);
     }
 }

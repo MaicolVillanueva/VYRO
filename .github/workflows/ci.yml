@@ -93,7 +93,7 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -ntp -DskipTests package
 
-      - name: Aplicar V1-V6 y validar mapeo JPA
+      - name: Aplicar V1-V8 y validar mapeo JPA
         run: |
           set -euo pipefail
           nohup java -jar target/vyro-*.jar > app.log 2>&1 &
@@ -116,14 +116,14 @@ jobs:
             exit 1
           fi
 
-      - name: Verificar versiones y precision de columnas
+      - name: Verificar versiones V1-V8, outbox y precision de columnas
         run: |
           set -euo pipefail
           echo "Versiones Flyway aplicadas:"
           psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT version FROM flyway_schema_history ORDER BY installed_rank"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
-            "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6')")" = "6"
+            "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6','7','8')")" = "8"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT data_type || '(' || numeric_precision || ',' || numeric_scale || ')' FROM information_schema.columns WHERE table_name='consumo_material_lote' AND column_name='cantidad_real'")" = "numeric(18,8)"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
@@ -136,6 +136,19 @@ jobs:
             "SELECT count(*) FROM information_schema.columns WHERE table_name='reserva_stock_producto' AND column_name IN ('id_detalle_pedido','id_variante','cantidad','estado')")" = "4"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT count(*) FROM information_schema.table_constraints WHERE table_name='registro_trabajo_avance' AND constraint_name='fk_avance_tarifa'")" = "1"
+          # V7/V8 outbox_reserva_stock
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT count(*) FROM information_schema.tables WHERE table_name='outbox_reserva_stock'")" = "1"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_reserva_stock' AND column_name IN ('id_outbox','id_movimiento_producto','id_variante','tipo_movimiento','estado','intentos','ultimo_error','created_at','processed_at','locked_at','locked_by','claim_token','next_attempt_at','updated_at')")" = "14"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT count(*) FROM information_schema.table_constraints WHERE table_name='outbox_reserva_stock' AND constraint_name='uq_outbox_movimiento_producto' AND constraint_type='UNIQUE'")" = "1"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT data_type FROM information_schema.columns WHERE table_name='outbox_reserva_stock' AND column_name='claim_token'")" = "character varying"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT data_type FROM information_schema.columns WHERE table_name='outbox_reserva_stock' AND column_name='next_attempt_at'")" = "timestamp without time zone"
+          test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
+            "SELECT data_type FROM information_schema.columns WHERE table_name='outbox_reserva_stock' AND column_name='updated_at'")" = "timestamp without time zone"
 
       - name: Probar flujo clave contra PostgreSQL
         run: |

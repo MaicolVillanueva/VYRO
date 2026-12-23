@@ -39,6 +39,7 @@ class PostgresConcurrenciaIntegracionTest {
     @Autowired private com.vyro.app.service.CatalogoService catalogoService;
     @Autowired private com.vyro.app.repository.OutboxReservaStockRepository outboxRepo;
     @Autowired private com.vyro.app.service.ReservaStockOutboxProcessor outboxProcessor;
+    @Autowired private com.vyro.app.service.ReservaStockOutboxTxService outboxTxService;
 
     @Autowired private RolRepository rolRepo;
     @Autowired private UsuarioRepository usuarioRepo;
@@ -789,5 +790,151 @@ class PostgresConcurrenciaIntegracionTest {
         long reservasActivas = tx().execute(st -> reservaRepo.findAll().stream().filter(r -> "ACTIVA".equals(r.getEstado()) && r.getDetallePedido()!=null && ctx.detalleId().equals(r.getDetallePedido().getIdDetallePedido())).count());
         assertThat(reservada2).isEqualTo(5);
         assertThat(reservasActivas).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("PG Outbox claim: solo un worker reclama el mismo evento")
+    void outboxSoloUnWorkerReclama() throws Exception {
+        Usuario usuario = crearUsuario("pgclaim1");
+        record Ctx(Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGCL1"); m.setNombre("Modelo PGCL1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("71"); t.setOrden(71); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGCL-A"); co.setCodigoHex("#717171"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGCL1"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("claim pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(out.getIdOutbox());
+        });
+
+        com.vyro.app.entity.OutboxReservaStock c1 = outboxTxService.reclamar(ctx.outboxId(), "worker-A");
+        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-B");
+
+        assertThat(c1).isNotNull();
+        assertThat(c1.getClaimToken()).isNotBlank();
+        assertThat(c2).as("segundo worker no debe reclamar evento ya EN_PROCESO").isNull();
+        com.vyro.app.entity.OutboxReservaStock enBd = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(enBd.getEstado()).isEqualTo("EN_PROCESO");
+        assertThat(enBd.getClaimToken()).isEqualTo(c1.getClaimToken());
+        assertThat(enBd.getIntentos()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("PG Outbox: worker antiguo pierde propiedad tras reclamo vencido")
+    void outboxWorkerAntiguoPierdePropiedad() throws Exception {
+        Usuario usuario = crearUsuario("pgclaim2");
+        record Ctx(Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGCL2"); m.setNombre("Modelo PGCL2"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("72"); t.setOrden(72); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGCL-B"); co.setCodigoHex("#727272"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGCL2"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("claim stale pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(out.getIdOutbox());
+        });
+
+        com.vyro.app.entity.OutboxReservaStock c1 = outboxTxService.reclamar(ctx.outboxId(), "worker-A");
+        assertThat(c1).isNotNull();
+        String tokenA = c1.getClaimToken();
+
+        tx().executeWithoutResult(s -> {
+            com.vyro.app.entity.OutboxReservaStock out = outboxRepo.findById(ctx.outboxId()).orElseThrow();
+            out.setLockedAt(java.time.LocalDateTime.now().minusMinutes(10));
+            outboxRepo.save(out);
+        });
+
+        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-B");
+        assertThat(c2).as("worker B debe recuperar lease vencido").isNotNull();
+        assertThat(c2.getClaimToken()).isNotEqualTo(tokenA);
+
+        boolean viejoProceso = outboxTxService.marcarProcesado(ctx.outboxId(), tokenA);
+        assertThat(viejoProceso).as("worker antiguo no debe marcar PROCESADO").isFalse();
+        com.vyro.app.entity.OutboxReservaStock enBd = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(enBd.getEstado()).isEqualTo("EN_PROCESO");
+        assertThat(enBd.getClaimToken()).isEqualTo(c2.getClaimToken());
+
+        boolean nuevoProceso = outboxTxService.marcarProcesado(ctx.outboxId(), c2.getClaimToken());
+        assertThat(nuevoProceso).isTrue();
+        com.vyro.app.entity.OutboxReservaStock finalOut = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(finalOut.getEstado()).isEqualTo("PROCESADO");
+    }
+
+    @Test
+    @DisplayName("PG Outbox: maximo de reintentos aplica backoff y se agota")
+    void outboxMaximoReintentos() throws Exception {
+        Usuario usuario = crearUsuario("pgretry1");
+        record Ctx(Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGRT1"); m.setNombre("Modelo PGRT1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("73"); t.setOrden(73); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGRT-A"); co.setCodigoHex("#737373"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGRT1"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("retry pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(out.getIdOutbox());
+        });
+
+        for (int i = 1; i <= 5; i++) {
+            com.vyro.app.entity.OutboxReservaStock claimed = outboxTxService.reclamar(ctx.outboxId(), "worker-retry");
+            assertThat(claimed).as("debe reclamar intento " + i).isNotNull();
+            boolean failed = outboxTxService.marcarFallido(ctx.outboxId(), claimed.getClaimToken(), "fallo controlado " + i);
+            assertThat(failed).isTrue();
+            com.vyro.app.entity.OutboxReservaStock after = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+            if (i < 5) {
+                assertThat(after.getNextAttemptAt()).as("intento %d debe programar reintento", i).isNotNull();
+                tx().executeWithoutResult(s -> { com.vyro.app.entity.OutboxReservaStock out = outboxRepo.findById(ctx.outboxId()).orElseThrow(); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1)); outboxRepo.save(out); });
+            }
+        }
+        com.vyro.app.entity.OutboxReservaStock agotado = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(agotado.getIntentos()).isEqualTo(5);
+        assertThat(agotado.getNextAttemptAt()).isNull();
+        assertThat(outboxTxService.reclamar(ctx.outboxId(), "worker-retry")).isNull();
+    }
+
+    @Test
+    @DisplayName("PG Outbox scheduler batch recupera pendiente y procesa reservas")
+    void outboxSchedulerBatchRecuperaPendiente() throws Exception {
+        Usuario usuario = crearUsuario("pgsched");
+        record Ctx(Integer pedidoId, Integer detalleId, Long outboxId) {}
+        Ctx ctx = tx().execute(s -> {
+            Cliente c = new Cliente(); c.setTipoDocumento("DNI"); c.setNumeroDocumento("DNI-PGSCH1"); c.setNombreRazonSocial("Cliente PGSCH1"); c.setTelefono("1"); c.setEstado(true); c = clienteRepo.save(c);
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGSCH1"); m.setNombre("Modelo PGSCH1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("74"); t.setOrden(74); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGSC-A"); co.setCodigoHex("#747474"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGSCH1"); v.setEstado(true); v = varianteRepo.save(v);
+            InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(3); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
+            Pedido p = new Pedido(); p.setCliente(c); p.setUsuario(usuario); p.setCodigo("PED-PGSCH1"); p.setEstado("PENDIENTE"); p.setEstadoAtencion("PENDIENTE_PRODUCCION");
+            p.setSubtotal(new BigDecimal("60")); p.setTotal(new BigDecimal("60"));
+            DetallePedido d = new DetallePedido(); d.setVariante(v); d.setCantidad(3); d.setPrecioOriginal(new BigDecimal("20.00000000")); d.setBasePrecio("PAR"); d.setPrecioUnitario(new BigDecimal("20.00000000")); d.setSubtotal(new BigDecimal("60.00")); p.agregarDetalle(d);
+            p = pedidoRepo.save(p);
+            MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(3); mov.setStockAnterior(0); mov.setStockNuevo(3); mov.setMotivo("Ingreso scheduler pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
+            com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
+            out.setIdMovimientoProducto(mov.getIdMovimientoProducto()); out.setIdVariante(v.getIdVariante()); out.setTipoMovimiento("ENTRADA_AJUSTE");
+            out.setEstado(com.vyro.app.entity.OutboxReservaStock.ESTADO_PENDIENTE); out.setIntentos(0); out.setCreatedAt(java.time.LocalDateTime.now()); out.setUpdatedAt(java.time.LocalDateTime.now()); out.setNextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1));
+            out = outboxRepo.save(out);
+            return new Ctx(p.getIdPedido(), d.getIdDetallePedido(), out.getIdOutbox());
+        });
+
+        int procesados = outboxProcessor.procesarPendientes("TEST_SCHEDULER_BATCH_PG");
+        assertThat(procesados).isGreaterThanOrEqualTo(1);
+        Pedido actualizado = tx().execute(s -> pedidoRepo.findById(ctx.pedidoId()).orElseThrow());
+        int reservada = tx().execute(s -> reservaService.reservadoActivoDetalle(ctx.detalleId()));
+        com.vyro.app.entity.OutboxReservaStock outbox = tx().execute(s -> outboxRepo.findById(ctx.outboxId()).orElseThrow());
+        assertThat(reservada).isEqualTo(3);
+        assertThat(actualizado.getEstadoAtencion()).isEqualTo("LISTO_PARA_ENTREGA");
+        assertThat(outbox.getEstado()).isEqualTo("PROCESADO");
     }
 }

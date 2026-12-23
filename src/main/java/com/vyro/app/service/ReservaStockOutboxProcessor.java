@@ -39,7 +39,7 @@ public class ReservaStockOutboxProcessor {
         if (outboxId == null) return;
         OutboxReservaStock claimed = txService.reclamar(outboxId, origen);
         if (claimed == null) {
-            log.debug("Outbox {} no reclamado (ya procesado/en curso/no existe). origen={}", outboxId, origen);
+            log.debug("Outbox {} no reclamado (ya procesado/en curso/no elegible/no existe). origen={}", outboxId, origen);
             return;
         }
         procesarEventoReclamado(claimed, origen);
@@ -70,10 +70,13 @@ public class ReservaStockOutboxProcessor {
         return totalReservado;
     }
 
-    /** Recupera eventos pendientes/fallidos/stale. Limita lote por ejecucion. */
+    /** Recupera eventos pendientes/fallidos/stale elegibles. Limita lote por ejecucion. */
     public int procesarPendientes(String origen) {
-        LocalDateTime umbral = LocalDateTime.now().minusMinutes(5);
-        List<OutboxReservaStock> pendientes = outboxRepo.findPendientes(umbral, PageRequest.of(0, MAX_EVENTOS_POR_EJECUCION));
+        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime umbral = ahora.minusMinutes(ReservaStockOutboxTxService.LEASE_MINUTOS);
+        List<OutboxReservaStock> pendientes = outboxRepo.findPendientes(
+                ahora, umbral, ReservaStockOutboxTxService.MAX_INTENTOS,
+                PageRequest.of(0, MAX_EVENTOS_POR_EJECUCION));
         int procesados = 0;
         for (OutboxReservaStock outbox : pendientes) {
             try {
@@ -89,9 +92,10 @@ public class ReservaStockOutboxProcessor {
 
     private void procesarEventoReclamado(OutboxReservaStock claimed, String origen) {
         Long outboxId = claimed.getIdOutbox();
-        log.info("Procesando outbox {} (movimiento={}, variante={}, tipo={}, intento={}, origen={})",
+        String token = claimed.getClaimToken();
+        log.info("Procesando outbox {} (movimiento={}, variante={}, tipo={}, intento={}, token={}, origen={})",
                 outboxId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(),
-                claimed.getTipoMovimiento(), claimed.getIntentos(), origen);
+                claimed.getTipoMovimiento(), claimed.getIntentos(), token, origen);
 
         List<Integer> pedidoIds = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
                         List.of("ENTREGADO", "CANCELADO"))
@@ -109,19 +113,21 @@ public class ReservaStockOutboxProcessor {
             } catch (Exception e) {
                 String msg = "pedidoId=" + pedidoId + ": " + e.getClass().getSimpleName() + " - " + safeMsg(e);
                 fallos.add(msg);
-                log.error("Outbox {} fallo renovando pedido {} (movimiento={}, variante={})",
-                        outboxId, pedidoId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), e);
+                log.error("Outbox {} fallo renovando pedido {} (movimiento={}, variante={}, token={})",
+                        outboxId, pedidoId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), token, e);
             }
         }
 
         if (fallos.isEmpty()) {
-            txService.marcarProcesado(outboxId);
-            log.info("Outbox {} procesado OK (movimiento={}, variante={}, pedidosProcesados={})",
-                    outboxId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), ok);
+            boolean marcado = txService.marcarProcesado(outboxId, token);
+            if (marcado) {
+                log.info("Outbox {} procesado OK (movimiento={}, variante={}, pedidosProcesados={}, token={})",
+                        outboxId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), ok, token);
+            }
         } else {
             String resumen = "Fallaron " + fallos.size() + " de " + pedidoIds.size() + " pedidos. "
                     + String.join(" | ", fallos);
-            txService.marcarFallido(outboxId, resumen);
+            txService.marcarFallido(outboxId, token, resumen);
         }
     }
 

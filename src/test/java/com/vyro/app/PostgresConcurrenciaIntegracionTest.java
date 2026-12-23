@@ -629,7 +629,7 @@ class PostgresConcurrenciaIntegracionTest {
     @Test
     @DisplayName("PG: rollback de ingreso no guarda movimiento ni dispara renovacion")
     void pgRollbackIngresoNoEjecutaRenovacion() throws Exception {
-        PedidoCtx ctx = crearPedidoListoParaEntrega("RB" + suf().substring(0, 4));
+        PedidoCtx ctx = crearPedidoListoParaEntrega("RC" + suf().substring(0, 4));
         tx().executeWithoutResult(st -> {
             InventarioProducto inv = inventarioProductoRepo.findByVarianteIdVariante(ctx.varianteId()).orElseThrow();
             inv.setStockActual(0); inventarioProductoRepo.save(inv);
@@ -795,13 +795,13 @@ class PostgresConcurrenciaIntegracionTest {
     @Test
     @DisplayName("PG Outbox claim: solo un worker reclama el mismo evento")
     void outboxSoloUnWorkerReclama() throws Exception {
-        Usuario usuario = crearUsuario("pgclaim1b");
+        Usuario usuario = crearUsuario("pgclaim1c");
         record Ctx(Long outboxId) {}
         Ctx ctx = tx().execute(s -> {
-            Modelo m = new Modelo(); m.setCodigo("MOD-PGCL1B"); m.setNombre("Modelo PGCL1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
-            Talla t = new Talla(); t.setNombre("91"); t.setOrden(91); t.setEstado(true); t = tallaRepo.save(t);
-            Color co = new Color(); co.setNombre("PGCL-AB"); co.setCodigoHex("#919191"); co.setEstado(true); co = colorRepo.save(co);
-            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGCL1B"); v.setEstado(true); v = varianteRepo.save(v);
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGCL1C"); m.setNombre("Modelo PGCL1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("191"); t.setOrden(191); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGCL-AC"); co.setCodigoHex("#919191"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGCL1C"); v.setEstado(true); v = varianteRepo.save(v);
             InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
             MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("claim pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
             com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
@@ -812,7 +812,7 @@ class PostgresConcurrenciaIntegracionTest {
         });
 
         com.vyro.app.entity.OutboxReservaStock c1 = outboxTxService.reclamar(ctx.outboxId(), "worker-A");
-        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-B");
+        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-C");
 
         assertThat(c1).isNotNull();
         assertThat(c1.getClaimToken()).isNotBlank();
@@ -826,13 +826,13 @@ class PostgresConcurrenciaIntegracionTest {
     @Test
     @DisplayName("PG Outbox: worker antiguo pierde propiedad tras reclamo vencido")
     void outboxWorkerAntiguoPierdePropiedad() throws Exception {
-        Usuario usuario = crearUsuario("pgclaim2b");
+        Usuario usuario = crearUsuario("pgclaim2c");
         record Ctx(Long outboxId) {}
         Ctx ctx = tx().execute(s -> {
-            Modelo m = new Modelo(); m.setCodigo("MOD-PGCL2B"); m.setNombre("Modelo PGCL2"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
-            Talla t = new Talla(); t.setNombre("92"); t.setOrden(92); t.setEstado(true); t = tallaRepo.save(t);
-            Color co = new Color(); co.setNombre("PGCL-BB"); co.setCodigoHex("#929292"); co.setEstado(true); co = colorRepo.save(co);
-            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGCL2B"); v.setEstado(true); v = varianteRepo.save(v);
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGCL2C"); m.setNombre("Modelo PGCL2"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("192"); t.setOrden(192); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGCL-BC"); co.setCodigoHex("#929292"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGCL2C"); v.setEstado(true); v = varianteRepo.save(v);
             InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
             MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("claim stale pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
             com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
@@ -852,7 +852,7 @@ class PostgresConcurrenciaIntegracionTest {
             outboxRepo.save(out);
         });
 
-        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-B");
+        com.vyro.app.entity.OutboxReservaStock c2 = outboxTxService.reclamar(ctx.outboxId(), "worker-C");
         assertThat(c2).as("worker B debe recuperar lease vencido").isNotNull();
         assertThat(c2.getClaimToken()).isNotEqualTo(tokenA);
 
@@ -871,13 +871,13 @@ class PostgresConcurrenciaIntegracionTest {
     @Test
     @DisplayName("PG Outbox: maximo de reintentos aplica backoff y se agota")
     void outboxMaximoReintentos() throws Exception {
-        Usuario usuario = crearUsuario("pgretry1b");
+        Usuario usuario = crearUsuario("pgretry1c");
         record Ctx(Long outboxId) {}
         Ctx ctx = tx().execute(s -> {
-            Modelo m = new Modelo(); m.setCodigo("MOD-PGRT1B"); m.setNombre("Modelo PGRT1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
-            Talla t = new Talla(); t.setNombre("93"); t.setOrden(93); t.setEstado(true); t = tallaRepo.save(t);
-            Color co = new Color(); co.setNombre("PGRT-AB"); co.setCodigoHex("#939393"); co.setEstado(true); co = colorRepo.save(co);
-            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGRT1B"); v.setEstado(true); v = varianteRepo.save(v);
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGRT1C"); m.setNombre("Modelo PGRT1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("193"); t.setOrden(193); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGRT-AC"); co.setCodigoHex("#939393"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGRT1C"); v.setEstado(true); v = varianteRepo.save(v);
             InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
             MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("retry pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
             com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
@@ -907,16 +907,16 @@ class PostgresConcurrenciaIntegracionTest {
     @Test
     @DisplayName("PG Outbox scheduler batch recupera pendiente y procesa reservas")
     void outboxSchedulerBatchRecuperaPendiente() throws Exception {
-        Usuario usuario = crearUsuario("pgsched1b");
+        Usuario usuario = crearUsuario("pgsched1c");
         record Ctx(Integer pedidoId, Integer detalleId, Long outboxId) {}
         Ctx ctx = tx().execute(s -> {
-            Cliente c = new Cliente(); c.setTipoDocumento("DNI"); c.setNumeroDocumento("DNI-PGSCH1B"); c.setNombreRazonSocial("Cliente PGSCH1"); c.setTelefono("1"); c.setEstado(true); c = clienteRepo.save(c);
-            Modelo m = new Modelo(); m.setCodigo("MOD-PGSCH1B"); m.setNombre("Modelo PGSCH1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
-            Talla t = new Talla(); t.setNombre("94"); t.setOrden(94); t.setEstado(true); t = tallaRepo.save(t);
-            Color co = new Color(); co.setNombre("PGSC-AB"); co.setCodigoHex("#949494"); co.setEstado(true); co = colorRepo.save(co);
-            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGSCH1B"); v.setEstado(true); v = varianteRepo.save(v);
+            Cliente c = new Cliente(); c.setTipoDocumento("DNI"); c.setNumeroDocumento("DNI-PGSCH1C"); c.setNombreRazonSocial("Cliente PGSCH1"); c.setTelefono("1"); c.setEstado(true); c = clienteRepo.save(c);
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGSCH1C"); m.setNombre("Modelo PGSCH1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("194"); t.setOrden(194); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGSC-AC"); co.setCodigoHex("#949494"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGSCH1C"); v.setEstado(true); v = varianteRepo.save(v);
             InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(3); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
-            Pedido p = new Pedido(); p.setCliente(c); p.setUsuario(usuario); p.setCodigo("PED-PGSCH1B"); p.setEstado("PENDIENTE"); p.setEstadoAtencion("PENDIENTE_PRODUCCION");
+            Pedido p = new Pedido(); p.setCliente(c); p.setUsuario(usuario); p.setCodigo("PED-PGSCH1C"); p.setEstado("PENDIENTE"); p.setEstadoAtencion("PENDIENTE_PRODUCCION");
             p.setSubtotal(new BigDecimal("60")); p.setTotal(new BigDecimal("60"));
             DetallePedido d = new DetallePedido(); d.setVariante(v); d.setCantidad(3); d.setPrecioOriginal(new BigDecimal("20.00000000")); d.setBasePrecio("PAR"); d.setPrecioUnitario(new BigDecimal("20.00000000")); d.setSubtotal(new BigDecimal("60.00")); p.agregarDetalle(d);
             p = pedidoRepo.save(p);
@@ -941,13 +941,13 @@ class PostgresConcurrenciaIntegracionTest {
     @Test
     @DisplayName("PG Outbox: dos workers reclaman simultaneamente el mismo evento (solo uno gana)")
     void outboxClaimConcurrenteReal() throws Exception {
-        Usuario usuario = crearUsuario("pgclaimraceb");
+        Usuario usuario = crearUsuario("pgclaimracec");
         record Ctx(Long outboxId) {}
         Ctx ctx = tx().execute(s -> {
-            Modelo m = new Modelo(); m.setCodigo("MOD-PGRACE1B"); m.setNombre("Modelo PGRACE1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
-            Talla t = new Talla(); t.setNombre("95"); t.setOrden(95); t.setEstado(true); t = tallaRepo.save(t);
-            Color co = new Color(); co.setNombre("PGRACE-AB"); co.setCodigoHex("#959595"); co.setEstado(true); co = colorRepo.save(co);
-            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGRACE1B"); v.setEstado(true); v = varianteRepo.save(v);
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGRACE1C"); m.setNombre("Modelo PGRACE1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("195"); t.setOrden(195); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGRACE-AC"); co.setCodigoHex("#959595"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGRACE1C"); v.setEstado(true); v = varianteRepo.save(v);
             InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
             MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("claim race pg"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
             com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();
@@ -975,7 +975,7 @@ class PostgresConcurrenciaIntegracionTest {
             listo.countDown();
             try {
                 start.await(5, java.util.concurrent.TimeUnit.SECONDS);
-                r2.set(outboxTxService.reclamar(ctx.outboxId(), "worker-B"));
+                r2.set(outboxTxService.reclamar(ctx.outboxId(), "worker-C"));
             } catch (Throwable t) { err.set(t); }
         });
 
@@ -999,13 +999,13 @@ class PostgresConcurrenciaIntegracionTest {
     @Test
     @DisplayName("PG Outbox: EN_PROCESO agotado con lease vencido pasa a FALLIDO terminal sin auto-reintento")
     void outboxAgotadoStalePasaATerminal() throws Exception {
-        Usuario usuario = crearUsuario("pgstale1b");
+        Usuario usuario = crearUsuario("pgstale1c");
         record Ctx(Long outboxId) {}
         Ctx ctx = tx().execute(s -> {
-            Modelo m = new Modelo(); m.setCodigo("MOD-PGST1B"); m.setNombre("Modelo PGST1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
-            Talla t = new Talla(); t.setNombre("96"); t.setOrden(96); t.setEstado(true); t = tallaRepo.save(t);
-            Color co = new Color(); co.setNombre("PGST-AB"); co.setCodigoHex("#969696"); co.setEstado(true); co = colorRepo.save(co);
-            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGST1B"); v.setEstado(true); v = varianteRepo.save(v);
+            Modelo m = new Modelo(); m.setCodigo("MOD-PGST1C"); m.setNombre("Modelo PGST1"); m.setPrecioBase(new BigDecimal("20")); m.setBasePrecioVenta("PAR"); m.setEstado(true); m = modeloRepo.save(m);
+            Talla t = new Talla(); t.setNombre("196"); t.setOrden(196); t.setEstado(true); t = tallaRepo.save(t);
+            Color co = new Color(); co.setNombre("PGST-AC"); co.setCodigoHex("#969696"); co.setEstado(true); co = colorRepo.save(co);
+            ProductoVariante v = new ProductoVariante(); v.setModelo(m); v.setTalla(t); v.setColor(co); v.setCodigoSku("SKU-PGST1C"); v.setEstado(true); v = varianteRepo.save(v);
             InventarioProducto inv = new InventarioProducto(); inv.setVariante(v); inv.setStockActual(1); inv.setStockMinimo(0); inventarioProductoRepo.save(inv);
             MovimientoProducto mov = new MovimientoProducto(); mov.setVariante(v); mov.setUsuario(usuario); mov.setTipoMovimiento("ENTRADA_AJUSTE"); mov.setCantidad(1); mov.setStockAnterior(0); mov.setStockNuevo(1); mov.setMotivo("stale agotado"); mov.setTipoReference("MANUAL"); mov = movimientoProductoRepo.save(mov);
             com.vyro.app.entity.OutboxReservaStock out = new com.vyro.app.entity.OutboxReservaStock();

@@ -114,6 +114,19 @@ public class ReservaStockOutboxTxService {
         return true;
     }
 
+    /** Verificacion de propiedad (lectura) para usar dentro de tx de procesamiento. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void assertPropiedad(Long outboxId, String claimToken) {
+        if (claimToken == null || outboxId == null || repo.countPropietario(outboxId, claimToken) != 1) {
+            throw new IllegalStateException("Propiedad de outbox perdida (outboxId=" + outboxId + ", token=" + claimToken + ")");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public boolean esPropietario(Long outboxId, String claimToken) {
+        return claimToken != null && outboxId != null && repo.countPropietario(outboxId, claimToken) == 1;
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean marcarAgotadoStale(Long outboxId) {
         LocalDateTime ahora = LocalDateTime.now();

@@ -5,8 +5,9 @@ import com.vyro.app.repository.PedidoRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ReservaPedidoRenovador {
@@ -15,24 +16,52 @@ public class ReservaPedidoRenovador {
 
     private final PedidoRepository pedidoRepo;
     private final ReservaService reservaService;
+    private final ReservaStockOutboxTxService outboxTxService;
+    private final TransactionTemplate requiresNewTx;
 
-    public ReservaPedidoRenovador(PedidoRepository pedidoRepo, ReservaService reservaService) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReservaPedidoRenovador(PedidoRepository pedidoRepo, ReservaService reservaService,
+                                  ReservaStockOutboxTxService outboxTxService,
+                                  PlatformTransactionManager txManager) {
         this.pedidoRepo = pedidoRepo;
         this.reservaService = reservaService;
+        this.outboxTxService = outboxTxService;
+        this.requiresNewTx = new TransactionTemplate(txManager);
+        this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    /** Constructor de compatibilidad para tests/manual wiring sin outbox. */
+    public ReservaPedidoRenovador(PedidoRepository pedidoRepo, ReservaService reservaService,
+                                  PlatformTransactionManager txManager) {
+        this(pedidoRepo, reservaService, null, txManager);
+    }
+
+    public void renovarPedidoNuevaTx(Integer pedidoId, Long outboxId) {
+        renovarPedidoNuevaTxResultado(pedidoId, outboxId, null);
+    }
+
+    public int renovarPedidoNuevaTxResultado(Integer pedidoId, Long outboxId) {
+        return renovarPedidoNuevaTxResultado(pedidoId, outboxId, null);
     }
 
     /**
-     * Procesa un solo pedido en una transaccion independiente.
-     * Recarga estado actual y delega en reservarPedido() que aplica
-     * PEDIDO -> INVENTARIO (variantes asc) y omite pedidos terminales.
+     * Procesa un pedido en tx independiente (REQUIRES_NEW programatica, sin depender de proxy).
+     * Si se provee claimToken, verifica propiedad del outbox DENTRO de esa transaccion antes
+     * de reservar (fencing): si la propiedad se perdio, lanza excepcion y la tx hace rollback.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void renovarPedidoNuevaTx(Integer pedidoId, Long outboxId) {
-        renovarPedidoNuevaTxResultado(pedidoId, outboxId);
+    public int renovarPedidoNuevaTxResultado(Integer pedidoId, Long outboxId, String claimToken) {
+        if (requiresNewTx == null) {
+            // compatibilidad: ejecucion directa (caller debe manejar tx)
+            return renovarPedidoNuevaTxResultadoInterno(pedidoId, outboxId, claimToken);
+        }
+        Integer r = requiresNewTx.execute(status -> renovarPedidoNuevaTxResultadoInterno(pedidoId, outboxId, claimToken));
+        return r == null ? 0 : r;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public int renovarPedidoNuevaTxResultado(Integer pedidoId, Long outboxId) {
+    private int renovarPedidoNuevaTxResultadoInterno(Integer pedidoId, Long outboxId, String claimToken) {
+        if (outboxId != null && claimToken != null && outboxTxService != null) {
+            outboxTxService.assertPropiedad(outboxId, claimToken);
+        }
         if (pedidoId == null) return 0;
         Pedido pedido = pedidoRepo.findById(pedidoId).orElse(null);
         if (pedido == null) {

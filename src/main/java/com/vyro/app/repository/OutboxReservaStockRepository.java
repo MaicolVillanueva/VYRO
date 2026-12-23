@@ -63,6 +63,9 @@ public interface OutboxReservaStockRepository extends JpaRepository<OutboxReserv
             "WHERE o.idOutbox=:id AND o.estado='EN_PROCESO' AND o.claimToken=:token")
     int renovarLease(@Param("id") Long id, @Param("token") String token, @Param("ahora") LocalDateTime ahora);
 
+    @Query("SELECT COUNT(o) FROM OutboxReservaStock o WHERE o.idOutbox=:id AND o.estado='EN_PROCESO' AND o.claimToken=:token")
+    long countPropietario(@Param("id") Long id, @Param("token") String token);
+
     @Modifying(clearAutomatically = false, flushAutomatically = false)
     @Query("UPDATE OutboxReservaStock o SET o.estado='FALLIDO', o.updatedAt=:ahora, " +
             "o.ultimoError=:error, o.lockedAt=null, o.lockedBy=null, o.claimToken=null, o.nextAttemptAt=null " +

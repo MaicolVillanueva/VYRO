@@ -1090,7 +1090,7 @@ class PedidoEstadoConcurrenciaTest {
         });
 
         // Renovador controlado: fallo real en pedidoFail dentro de tx REQUIRES_NEW independiente.
-        com.vyro.app.service.ReservaPedidoRenovador stub = new com.vyro.app.service.ReservaPedidoRenovador(pedidoRepo, reservaService) {
+        com.vyro.app.service.ReservaPedidoRenovador stub = new com.vyro.app.service.ReservaPedidoRenovador(pedidoRepo, reservaService, outboxTxService, txManager) {
             @Override
             public int renovarPedidoNuevaTxResultado(Integer pedidoId, Long outboxId) {
                 if (pedidoId != null && pedidoId.equals(ctx.pedidoFailId())) {

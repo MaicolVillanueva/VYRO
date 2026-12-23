@@ -12,19 +12,25 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class ReservaStockOutboxProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(ReservaStockOutboxProcessor.class);
     private static final int MAX_EVENTOS_POR_EJECUCION = 20;
+    private static final long LEASE_HEARTBEAT_SECONDS = 90L;
 
     public enum ResultadoOutbox {
         PROCESADO,
         FALLIDO,
         NO_RECLAMADO,
         PROPIEDAD_PERDIDA,
-        ERROR
+        ERROR_RECLAMACION,
+        ERROR_PROCESAMIENTO
     }
 
     public static class ResumenLote {
@@ -33,13 +39,18 @@ public class ReservaStockOutboxProcessor {
         public final int procesadosOk;
         public final int fallidos;
         public final int noReclamados;
+        public final int erroresReclamacion;
+        public final int erroresProcesamiento;
         public final int agotadosMarcados;
-        public ResumenLote(int encontrados, int reclamados, int procesadosOk, int fallidos, int noReclamados, int agotadosMarcados) {
+        public ResumenLote(int encontrados, int reclamados, int procesadosOk, int fallidos, int noReclamados,
+                           int erroresReclamacion, int erroresProcesamiento, int agotadosMarcados) {
             this.encontrados = encontrados;
             this.reclamados = reclamados;
             this.procesadosOk = procesadosOk;
             this.fallidos = fallidos;
             this.noReclamados = noReclamados;
+            this.erroresReclamacion = erroresReclamacion;
+            this.erroresProcesamiento = erroresProcesamiento;
             this.agotadosMarcados = agotadosMarcados;
         }
     }
@@ -62,17 +73,18 @@ public class ReservaStockOutboxProcessor {
     /** Procesa un evento outbox por id (llamado por listener AFTER_COMMIT o recuperacion). */
     public ResultadoOutbox procesarOutbox(Long outboxId, String origen) {
         if (outboxId == null) return ResultadoOutbox.NO_RECLAMADO;
+        final OutboxReservaStock claimed;
         try {
-            OutboxReservaStock claimed = txService.reclamar(outboxId, origen);
-            if (claimed == null) {
-                log.debug("Outbox {} no reclamado (ya procesado/en curso/no elegible/no existe). origen={}", outboxId, origen);
-                return ResultadoOutbox.NO_RECLAMADO;
-            }
-            return procesarEventoReclamado(claimed, origen);
+            claimed = txService.reclamar(outboxId, origen);
         } catch (Exception e) {
-            log.error("Error inesperado procesando outbox {} (origen={})", outboxId, origen, e);
-            return ResultadoOutbox.ERROR;
+            log.error("Error reclamando outbox {} (origen={})", outboxId, origen, e);
+            return ResultadoOutbox.ERROR_RECLAMACION;
         }
+        if (claimed == null) {
+            log.debug("Outbox {} no reclamado (ya procesado/en curso/no elegible/no existe). origen={}", outboxId, origen);
+            return ResultadoOutbox.NO_RECLAMADO;
+        }
+        return procesarEventoReclamado(claimed, origen);
     }
 
     /** Renovacion manual (boton). Procesa cada pedido en tx independiente. */
@@ -134,24 +146,30 @@ public class ReservaStockOutboxProcessor {
         int procesadosOk = 0;
         int fallidos = 0;
         int noReclamados = 0;
+        int erroresReclamacion = 0;
+        int erroresProcesamiento = 0;
 
         for (OutboxReservaStock outbox : pendientes) {
             ResultadoOutbox r;
             try {
                 r = procesarOutbox(outbox.getIdOutbox(), origen);
             } catch (Exception e) {
+                // procesarOutbox ya captura errores; esto es defensa extra.
                 log.error("Error inesperado procesando outbox {} (origen={})", outbox.getIdOutbox(), origen, e);
-                r = ResultadoOutbox.ERROR;
+                r = ResultadoOutbox.ERROR_PROCESAMIENTO;
             }
             switch (r) {
                 case PROCESADO -> { reclamados++; procesadosOk++; }
-                case FALLIDO, PROPIEDAD_PERDIDA, ERROR -> { reclamados++; fallidos++; }
+                case FALLIDO -> { reclamados++; fallidos++; }
+                case PROPIEDAD_PERDIDA -> { reclamados++; fallidos++; }
+                case ERROR_PROCESAMIENTO -> { reclamados++; erroresProcesamiento++; }
+                case ERROR_RECLAMACION -> erroresReclamacion++;
                 case NO_RECLAMADO -> noReclamados++;
             }
         }
-        log.info("Outbox lote origen={}: encontrados={}, reclamados={}, procesadosOk={}, fallidos={}, noReclamados={}, agotadosMarcados={}",
-                origen, encontrados, reclamados, procesadosOk, fallidos, noReclamados, agotadosMarcados);
-        return new ResumenLote(encontrados, reclamados, procesadosOk, fallidos, noReclamados, agotadosMarcados);
+        log.info("Outbox lote origen={}: encontrados={}, reclamados={}, procesadosOk={}, fallidos={}, noReclamados={}, erroresReclamacion={}, erroresProcesamiento={}, agotadosMarcados={}",
+                origen, encontrados, reclamados, procesadosOk, fallidos, noReclamados, erroresReclamacion, erroresProcesamiento, agotadosMarcados);
+        return new ResumenLote(encontrados, reclamados, procesadosOk, fallidos, noReclamados, erroresReclamacion, erroresProcesamiento, agotadosMarcados);
     }
 
     private ResultadoOutbox procesarEventoReclamado(OutboxReservaStock claimed, String origen) {
@@ -161,54 +179,113 @@ public class ReservaStockOutboxProcessor {
                 outboxId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(),
                 claimed.getTipoMovimiento(), claimed.getIntentos(), token, origen);
 
-        List<Integer> pedidoIds = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
-                        List.of("ENTREGADO", "CANCELADO"))
-                .stream()
-                .map(Pedido::getIdPedido)
-                .filter(id -> id != null)
-                .toList();
+        AtomicBoolean ownershipLost = new AtomicBoolean(false);
+        ScheduledExecutorService leaseHeartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "outbox-lease-" + outboxId);
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            // Heartbeat: renueva lease periodicamente mientras el worker vive.
+            // No se ejecuta inmediatamente ni si el procesamiento termina antes del delay.
+            leaseHeartbeat.scheduleAtFixedRate(() -> {
+                try {
+                    boolean okLease = txService.renovarLease(outboxId, token);
+                    if (!okLease) {
+                        ownershipLost.set(true);
+                        log.warn("Lease outbox {} no renovado (propiedad perdida). Se detendra procesamiento. token={}", outboxId, token);
+                        leaseHeartbeat.shutdown();
+                    }
+                } catch (Exception e) {
+                    // No matar el heartbeat por error transitorio; siguiente intento reintentara.
+                    log.warn("Error renovando lease outbox {} (token={}): {}", outboxId, token, safeMsg(e));
+                }
+            }, LEASE_HEARTBEAT_SECONDS, LEASE_HEARTBEAT_SECONDS, TimeUnit.SECONDS);
 
-        List<String> fallos = new ArrayList<>();
-        int ok = 0;
-        for (int i = 0; i < pedidoIds.size(); i++) {
-            Integer pedidoId = pedidoIds.get(i);
-            // Renovacion de lease/propiedad entre pedidos: evita que otro worker reclame
-            // mientras este sigue procesando normalmente un lote largo.
-            if (i > 0 && !txService.renovarLease(outboxId, token)) {
-                log.warn("Se pierde propiedad del outbox {} antes de pedido {} (token={}); se aborta procesamiento seguro", outboxId, pedidoId, token);
+            List<Integer> pedidoIds = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
+                            List.of("ENTREGADO", "CANCELADO"))
+                    .stream()
+                    .map(Pedido::getIdPedido)
+                    .filter(id -> id != null)
+                    .toList();
+
+            List<String> fallos = new ArrayList<>();
+            int ok = 0;
+            for (int i = 0; i < pedidoIds.size(); i++) {
+                Integer pedidoId = pedidoIds.get(i);
+
+                if (ownershipLost.get() || !txService.esPropietario(outboxId, token)) {
+                    ownershipLost.set(true);
+                    log.warn("Se pierde propiedad del outbox {} antes de pedido {} (token={}); se aborta procesamiento seguro", outboxId, pedidoId, token);
+                    return ResultadoOutbox.PROPIEDAD_PERDIDA;
+                }
+
+                try {
+                    // La verificacion de propiedad tambien ocurre dentro de la tx REQUIRES_NEW del pedido.
+                    pedidoRenovador.renovarPedidoNuevaTxResultado(pedidoId, outboxId, token);
+                    ok++;
+                } catch (Exception e) {
+                    // Si fallo por perdida de propiedad, no registrar como fallo de negocio del evento.
+                    if (ownershipLost.get() || isOwnershipLoss(e)) {
+                        ownershipLost.set(true);
+                        log.warn("Outbox {} perdio propiedad durante pedido {} (token={}); se aborta sin marcar con token ajeno", outboxId, pedidoId, token);
+                        return ResultadoOutbox.PROPIEDAD_PERDIDA;
+                    }
+                    String msg = "pedidoId=" + pedidoId + ": " + e.getClass().getSimpleName() + " - " + safeMsg(e);
+                    fallos.add(msg);
+                    log.error("Outbox {} fallo renovando pedido {} (movimiento={}, variante={}, token={})",
+                            outboxId, pedidoId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), token, e);
+                }
+            }
+
+            if (ownershipLost.get() || !txService.esPropietario(outboxId, token)) {
+                log.warn("Se pierde propiedad del outbox {} antes de finalizar (token={})", outboxId, token);
                 return ResultadoOutbox.PROPIEDAD_PERDIDA;
             }
+
+            // Verificar propiedad antes de finalizar.
+            if (fallos.isEmpty()) {
+                boolean marcado = txService.marcarProcesado(outboxId, token);
+                if (marcado) {
+                    log.info("Outbox {} procesado OK (movimiento={}, variante={}, pedidosProcesados={}, token={})",
+                            outboxId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), ok, token);
+                    return ResultadoOutbox.PROCESADO;
+                }
+                log.warn("Outbox {} termino procesamiento pero se perdio propiedad al marcar PROCESADO (token={})", outboxId, token);
+                return ResultadoOutbox.PROPIEDAD_PERDIDA;
+            } else {
+                String resumen = "Fallaron " + fallos.size() + " de " + pedidoIds.size() + " pedidos. "
+                        + String.join(" | ", fallos);
+                boolean marcado = txService.marcarFallido(outboxId, token, resumen);
+                if (!marcado) {
+                    log.warn("Outbox {} fallo pero se perdio propiedad al marcar FALLIDO (token={})", outboxId, token);
+                    return ResultadoOutbox.PROPIEDAD_PERDIDA;
+                }
+                return ResultadoOutbox.FALLIDO;
+            }
+        } catch (Exception e) {
+            // Error inesperado DESPUES de reclamar: intentar registrar fallo con el mismo token.
+            log.error("Error inesperado post-reclamo en outbox {} (movimiento={}, variante={}, token={}, origen={})",
+                    outboxId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), token, origen, e);
             try {
-                pedidoRenovador.renovarPedidoNuevaTx(pedidoId, outboxId);
-                ok++;
-            } catch (Exception e) {
-                String msg = "pedidoId=" + pedidoId + ": " + e.getClass().getSimpleName() + " - " + safeMsg(e);
-                fallos.add(msg);
-                log.error("Outbox {} fallo renovando pedido {} (movimiento={}, variante={}, token={})",
-                        outboxId, pedidoId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), token, e);
+                boolean marcado = txService.marcarFallido(outboxId, token,
+                        "ERROR_PROCESAMIENTO: " + e.getClass().getSimpleName() + " - " + safeMsg(e));
+                if (!marcado) {
+                    log.warn("No se pudo registrar ERROR_PROCESAMIENTO de outbox {} (propiedad perdida o estado no elegible, token={})", outboxId, token);
+                    return ResultadoOutbox.PROPIEDAD_PERDIDA;
+                }
+            } catch (Exception markEx) {
+                log.error("No se pudo marcar fallo post-reclamo de outbox {} (token={})", outboxId, token, markEx);
             }
+            return ResultadoOutbox.ERROR_PROCESAMIENTO;
+        } finally {
+            leaseHeartbeat.shutdownNow();
         }
+    }
 
-        // Verificar propiedad antes de finalizar.
-        if (fallos.isEmpty()) {
-            boolean marcado = txService.marcarProcesado(outboxId, token);
-            if (marcado) {
-                log.info("Outbox {} procesado OK (movimiento={}, variante={}, pedidosProcesados={}, token={})",
-                        outboxId, claimed.getIdMovimientoProducto(), claimed.getIdVariante(), ok, token);
-                return ResultadoOutbox.PROCESADO;
-            }
-            log.warn("Outbox {} termino procesamiento pero se perdio propiedad al marcar PROCESADO (token={})", outboxId, token);
-            return ResultadoOutbox.PROPIEDAD_PERDIDA;
-        } else {
-            String resumen = "Fallaron " + fallos.size() + " de " + pedidoIds.size() + " pedidos. "
-                    + String.join(" | ", fallos);
-            boolean marcado = txService.marcarFallido(outboxId, token, resumen);
-            if (!marcado) {
-                log.warn("Outbox {} fallo pero se perdio propiedad al marcar FALLIDO (token={})", outboxId, token);
-                return ResultadoOutbox.PROPIEDAD_PERDIDA;
-            }
-            return ResultadoOutbox.FALLIDO;
-        }
+    private boolean isOwnershipLoss(Exception e) {
+        String msg = e.getMessage();
+        return msg != null && msg.contains("Propiedad de outbox perdida");
     }
 
     private String safeMsg(Exception e) {

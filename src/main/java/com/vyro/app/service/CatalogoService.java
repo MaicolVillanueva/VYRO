@@ -28,6 +28,7 @@ public class CatalogoService {
     private final UsuarioRepository usuarioRepo;
     private final ReservaService reservaService;
     private final ApplicationEventPublisher eventPublisher;
+    private final ReservaStockOutboxTxService outboxTxService;
 
     public CatalogoService(ModeloRepository modeloRepo,
                            TallaRepository tallaRepo,
@@ -37,7 +38,8 @@ public class CatalogoService {
                            MovimientoProductoRepository movimientoRepo,
                            UsuarioRepository usuarioRepo,
                            ReservaService reservaService,
-                           ApplicationEventPublisher eventPublisher) {
+                           ApplicationEventPublisher eventPublisher,
+                           ReservaStockOutboxTxService outboxTxService) {
         this.modeloRepo = modeloRepo;
         this.tallaRepo = tallaRepo;
         this.colorRepo = colorRepo;
@@ -47,6 +49,7 @@ public class CatalogoService {
         this.usuarioRepo = usuarioRepo;
         this.reservaService = reservaService;
         this.eventPublisher = eventPublisher;
+        this.outboxTxService = outboxTxService;
     }
 
     public List<Modelo> listarModelosActivos() {
@@ -488,13 +491,15 @@ public class CatalogoService {
         mov.setStockNuevo(stockNuevo);
         mov.setMotivo(motivo != null && !motivo.isBlank() ? motivo.trim() : "Movimiento manual");
         mov.setTipoReference("MANUAL");
-        movimientoRepo.save(mov);
+        mov = movimientoRepo.save(mov);
 
-        // Al ingresar stock se programa la renovacion de reservas para despues
-        // del commit. Asi el ingreso confirma primero y la renovacion corre en
-        // una transaccion independiente con orden PEDIDO -> INVENTARIO.
+        // Al ingresar stock se registra outbox en la misma tx y se publica evento.
+        // El listener AFTER_COMMIT lo procesa; si la app cae, el recovery lo retoma.
         if ("ENTRADA_PRODUCCION".equals(tipoMovimiento) || "ENTRADA_AJUSTE".equals(tipoMovimiento)) {
-            eventPublisher.publishEvent(new InventarioIngresoConfirmadoEvent(idVariante, tipoMovimiento));
+            com.vyro.app.entity.OutboxReservaStock outbox = outboxTxService.crearSiNoExiste(
+                    mov.getIdMovimientoProducto(), idVariante, tipoMovimiento);
+            eventPublisher.publishEvent(new InventarioIngresoConfirmadoEvent(
+                    outbox.getIdOutbox(), mov.getIdMovimientoProducto(), idVariante, tipoMovimiento));
         }
     }
 

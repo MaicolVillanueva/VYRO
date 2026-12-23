@@ -23,13 +23,16 @@ public class ProduccionController {
     private final ProduccionService produccionService;
     private final CatalogoService catalogoService;
     private final ReservaService reservaService;
+    private final com.vyro.app.service.ReservaStockOutboxProcessor reservaStockOutboxProcessor;
 
     public ProduccionController(ProduccionService produccionService,
                                 CatalogoService catalogoService,
-                                ReservaService reservaService) {
+                                ReservaService reservaService,
+                                com.vyro.app.service.ReservaStockOutboxProcessor reservaStockOutboxProcessor) {
         this.produccionService = produccionService;
         this.catalogoService = catalogoService;
         this.reservaService = reservaService;
+        this.reservaStockOutboxProcessor = reservaStockOutboxProcessor;
     }
 
     @GetMapping
@@ -122,7 +125,7 @@ public class ProduccionController {
 
     @PostMapping("/pedidos/renovar-reservas")
     public String renovarReservas(RedirectAttributes ra) {
-        int reservados = reservaService.renovarReservasPendientes();
+        int reservados = reservaStockOutboxProcessor.renovarTodosPendientesManual();
         ra.addFlashAttribute("exito",
                 "Reservas actualizadas con el stock actual: " + reservados + " pares reservados.");
         return "redirect:/produccion?tab=pedidos";

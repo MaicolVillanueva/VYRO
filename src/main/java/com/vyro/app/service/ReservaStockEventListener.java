@@ -11,23 +11,25 @@ public class ReservaStockEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(ReservaStockEventListener.class);
 
-    private final ReservaService reservaService;
+    private final ReservaStockOutboxProcessor processor;
 
-    public ReservaStockEventListener(ReservaService reservaService) {
-        this.reservaService = reservaService;
+    public ReservaStockEventListener(ReservaStockOutboxProcessor processor) {
+        this.processor = processor;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInventarioIngresoConfirmado(InventarioIngresoConfirmadoEvent event) {
+        if (event == null || event.outboxId() == null) {
+            log.error("Evento de ingreso confirmado recibido sin outboxId; no se puede procesar de forma segura.");
+            return;
+        }
         try {
-            reservaService.renovarReservasPendientesNuevaTx();
+            processor.procesarOutbox(event.outboxId(), "AFTER_COMMIT");
         } catch (Exception e) {
-            // El ingreso ya fue confirmado; no se revierte. Se registra para retry manual.
-            log.error("No se pudo renovar reservas pendientes tras ingreso confirmado (variante={}, tipo={}). "
-                            + "El ingreso ya fue aplicado; reintentar manualmente desde Produccion > Pedidos.",
-                    event != null ? event.idVariante() : null,
-                    event != null ? event.tipoMovimiento() : null,
-                    e);
+            // El ingreso ya fue confirmado y el outbox quedo PENDIENTE/FALLIDO para recuperacion.
+            log.error("Fallo procesando outbox {} tras commit (movimiento={}, variante={}, tipo={}). "
+                            + "El ingreso ya fue aplicado; sera reintentado por recuperacion.",
+                    event.outboxId(), event.movimientoId(), event.idVariante(), event.tipoMovimiento(), e);
         }
     }
 }

@@ -2,7 +2,7 @@ package com.vyro.app.service;
 
 /**
  * Evento publicado cuando un ingreso de inventario fue confirmado en BD.
- * La renovaci?n de reservas debe procesarse despu?s del commit.
+ * La renovacion de reservas debe procesarse despues del commit usando el outbox.
  */
-public record InventarioIngresoConfirmadoEvent(Integer idVariante, String tipoMovimiento) {
+public record InventarioIngresoConfirmadoEvent(Long outboxId, Long movimientoId, Integer idVariante, String tipoMovimiento) {
 }

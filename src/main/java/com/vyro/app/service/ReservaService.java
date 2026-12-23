@@ -5,8 +5,12 @@ import com.vyro.app.repository.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -33,19 +37,23 @@ public class ReservaService {
     private final FichaTecnicaRepository fichaRepo;
     private final PedidoRepository pedidoRepo;
     private final EntityManager entityManager;
+    private final TransactionTemplate requiresNewTx;
 
     public ReservaService(ReservaStockProductoRepository reservaRepo,
                           InventarioProductoRepository inventarioRepo,
                           OrdenProduccionRepository ordenRepo,
                           FichaTecnicaRepository fichaRepo,
                           PedidoRepository pedidoRepo,
-                          EntityManager entityManager) {
+                          EntityManager entityManager,
+                          PlatformTransactionManager transactionManager) {
         this.reservaRepo = reservaRepo;
         this.inventarioRepo = inventarioRepo;
         this.ordenRepo = ordenRepo;
         this.fichaRepo = fichaRepo;
         this.pedidoRepo = pedidoRepo;
         this.entityManager = entityManager;
+        this.requiresNewTx = new TransactionTemplate(transactionManager);
+        this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
@@ -132,38 +140,53 @@ public class ReservaService {
     }
 
     /**
-     * Renueva reservas de todos los pedidos aun no entregados. Se usa cuando
-     * ingresa stock por calidad o por un ajuste manual.
-     *
-     * Recorre IDs en orden estable y delega en reservarPedido(), que bloquea
-     * PEDIDO y luego INVENTARIO en orden de variante. Si un pedido cambia a
-     * ENTREGADO/CANCELADO antes de su turno, reservarPedido() lo omite.
+     * Renueva reservas de todos los pedidos aun no entregados.
+     * Cada pedido se procesa en una transaccion independiente para no mantener
+     * bloqueos largos ni una tx gigante. Si ya existe una tx activa (p.ej. tests
+     * @Transactional), procesa en la tx actual para poder ver cambios no commiteados.
      */
-    @Transactional
     public int renovarReservasPendientes() {
-        return renovarReservasPendientesInterno();
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return renovarReservasPendientesEnTxActual();
+        }
+        List<Integer> ids = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
+                        List.of("ENTREGADO", "CANCELADO"))
+                .stream().map(Pedido::getIdPedido).filter(Objects::nonNull).toList();
+        int total = 0;
+        for (Integer pedidoId : ids) {
+            try {
+                Integer r = requiresNewTx.execute(status -> {
+                    Pedido p = pedidoRepo.findById(pedidoId).orElse(null);
+                    return p == null ? 0 : reservarPedido(p);
+                });
+                total += (r != null ? r : 0);
+            } catch (Exception e) {
+                // Error aislado por pedido: se registra y se continua con los demas.
+                org.slf4j.LoggerFactory.getLogger(ReservaService.class)
+                        .error("Error renovando reservas del pedido {} (aislado, se continua)", pedidoId, e);
+            }
+        }
+        return total;
     }
 
-    /**
-     * Variante para listener AFTER_COMMIT: se ejecuta en una transaccion nueva e
-     * independiente para no heredar locks/estado de la transaccion de ingreso.
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public int renovarReservasPendientesNuevaTx() {
-        return renovarReservasPendientesInterno();
-    }
-
-    private int renovarReservasPendientesInterno() {
+    private int renovarReservasPendientesEnTxActual() {
         List<Pedido> pedidos = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
                 List.of("ENTREGADO", "CANCELADO"));
         int total = 0;
         for (Pedido pedido : pedidos) {
             if (pedido == null || pedido.getIdPedido() == null) continue;
-            // Releer estado actual bajo lock lo hace reservarPedido(); aqui solo
-            // delegamos por ID para no reactivar estados obsoletos.
             total += reservarPedido(pedido);
         }
         return total;
+    }
+
+    /**
+     * Variante explicita para llamadas que requieren tx independiente por pedido.
+     * (El listener AFTER_COMMIT usa el outbox processor; este metodo queda
+     * disponible para compatibilidad/manual.)
+     */
+    public int renovarReservasPendientesNuevaTx() {
+        return renovarReservasPendientes();
     }
 
     @Transactional(readOnly = true)

@@ -103,6 +103,30 @@ public class ReservaStockOutboxTxService {
         return true;
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean renovarLease(Long outboxId, String claimToken) {
+        LocalDateTime ahora = LocalDateTime.now();
+        int updated = repo.renovarLease(outboxId, claimToken, ahora);
+        if (updated != 1) {
+            log.warn("No se renovo lease outbox {}: propiedad perdida o estado no elegible (token={})", outboxId, claimToken);
+            return false;
+        }
+        return true;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean marcarAgotadoStale(Long outboxId) {
+        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime umbral = ahora.minusMinutes(LEASE_MINUTOS);
+        int updated = repo.marcarAgotadoStale(outboxId, ahora, umbral, MAX_INTENTOS,
+                "Lease vencido con intentos agotados; requiere intervencion manual");
+        if (updated == 1) {
+            log.error("Outbox agotado/stale movido a FALLIDO terminal: id={}, requiere intervencion", outboxId);
+            return true;
+        }
+        return false;
+    }
+
     @Transactional(readOnly = true)
     public Optional<OutboxReservaStock> findById(Long id) {
         return repo.findById(id);

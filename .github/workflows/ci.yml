@@ -142,7 +142,7 @@ jobs:
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_reserva_stock' AND column_name IN ('id_outbox','id_movimiento_producto','id_variante','tipo_movimiento','estado','intentos','ultimo_error','created_at','processed_at','locked_at','locked_by','claim_token','next_attempt_at','updated_at')")" = "14"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
-            "SELECT count(*) FROM information_schema.table_constraints WHERE table_name='outbox_reserva_stock' AND constraint_name='uq_outbox_movimiento_producto' AND constraint_type='UNIQUE'")" = "1"
+            "SELECT count(*) FROM information_schema.table_constraints WHERE table_name='outbox_reserva_stock' AND constraint_name='uq_outbox_reserva_movimiento' AND constraint_type='UNIQUE'")" = "1"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \
             "SELECT data_type FROM information_schema.columns WHERE table_name='outbox_reserva_stock' AND column_name='claim_token'")" = "character varying"
           test "$(psql -h localhost -p 5432 -U postgres -d vyro_ci -tAc \

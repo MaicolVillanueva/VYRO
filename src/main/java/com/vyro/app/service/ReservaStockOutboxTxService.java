@@ -4,13 +4,18 @@ import com.vyro.app.entity.OutboxReservaStock;
 import com.vyro.app.repository.OutboxReservaStockRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 public class ReservaStockOutboxTxService {
@@ -19,6 +24,12 @@ public class ReservaStockOutboxTxService {
     static final int MAX_ERROR = 1000;
     static final int MAX_INTENTOS = 5;
     static final int LEASE_MINUTOS = 5;
+
+    @Value("${vyro.outbox.lease-minutos:5}")
+    private int leaseMinutos = LEASE_MINUTOS;
+
+    /** Cuenta tx activas que mantienen FOR UPDATE sobre cada fila outbox. */
+    private final ConcurrentHashMap<Long, AtomicInteger> filasProtegidas = new ConcurrentHashMap<>();
 
     private final OutboxReservaStockRepository repo;
 
@@ -49,7 +60,7 @@ public class ReservaStockOutboxTxService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public OutboxReservaStock reclamar(Long outboxId, String worker) {
         LocalDateTime ahora = LocalDateTime.now();
-        LocalDateTime umbral = ahora.minusMinutes(LEASE_MINUTOS);
+        LocalDateTime umbral = ahora.minusMinutes(leaseMinutos);
         String token = UUID.randomUUID().toString();
         int updated = repo.reclamar(outboxId, ahora, worker, token, umbral, MAX_INTENTOS);
         if (updated != 1) {
@@ -122,6 +133,68 @@ public class ReservaStockOutboxTxService {
         }
     }
 
+    public int getLeaseMinutos() {
+        return leaseMinutos;
+    }
+
+    /**
+     * Indica si hay una tx de pedido sosteniendo FOR UPDATE sobre esta fila.
+     * El heartbeat debe omitir el UPDATE de lease en ese periodo: la propia tx refrescara
+     * el lease antes de liberar el bloqueo, evitando esperas/deadlocks con el heartbeat.
+     */
+    public boolean estaFilaProtegida(Long outboxId) {
+        if (outboxId == null) return false;
+        AtomicInteger n = filasProtegidas.get(outboxId);
+        return n != null && n.get() > 0;
+    }
+
+    /**
+     * Proteccion transaccional real: bloquea la fila outbox (PESSIMISTIC_WRITE / FOR UPDATE)
+     * dentro de la tx MANDATORY del pedido. Si otro worker ya tomo la propiedad o el estado
+     * cambio, aborta. Mientras el lock esta activo, otro worker no puede reclamar el evento.
+     * Renueva el lease antes de liberar el lock (flush al commit) para evitar reclamo inmediato.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void asegurarPropiedadParaReserva(Long outboxId, String claimToken) {
+        if (claimToken == null || outboxId == null) {
+            throw new IllegalStateException("Propiedad de outbox perdida (outboxId=" + outboxId + ", token=" + claimToken + ")");
+        }
+        incrementarProteccion(outboxId);
+        boolean registrado = false;
+        try {
+            OutboxReservaStock outbox = repo.findPropietarioForUpdate(outboxId, claimToken)
+                    .orElseThrow(() -> new IllegalStateException("Propiedad de outbox perdida (outboxId=" + outboxId + ", token=" + claimToken + ")"));
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        decrementarProteccion(outboxId);
+                    }
+                });
+                registrado = true;
+            }
+            // Lease fresco al liberar lock/commit de la tx de pedido.
+            LocalDateTime ahora = LocalDateTime.now();
+            outbox.setLockedAt(ahora);
+            outbox.setUpdatedAt(ahora);
+        } finally {
+            if (!registrado) {
+                decrementarProteccion(outboxId);
+            }
+        }
+    }
+
+    private void incrementarProteccion(Long outboxId) {
+        filasProtegidas.computeIfAbsent(outboxId, k -> new AtomicInteger(0)).incrementAndGet();
+    }
+
+    private void decrementarProteccion(Long outboxId) {
+        AtomicInteger n = filasProtegidas.get(outboxId);
+        if (n != null && n.decrementAndGet() <= 0) {
+            filasProtegidas.remove(outboxId, n);
+        }
+    }
+
     @Transactional(readOnly = true)
     public boolean esPropietario(Long outboxId, String claimToken) {
         return claimToken != null && outboxId != null && repo.countPropietario(outboxId, claimToken) == 1;
@@ -130,7 +203,7 @@ public class ReservaStockOutboxTxService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean marcarAgotadoStale(Long outboxId) {
         LocalDateTime ahora = LocalDateTime.now();
-        LocalDateTime umbral = ahora.minusMinutes(LEASE_MINUTOS);
+        LocalDateTime umbral = ahora.minusMinutes(leaseMinutos);
         int updated = repo.marcarAgotadoStale(outboxId, ahora, umbral, MAX_INTENTOS,
                 "Lease vencido con intentos agotados; requiere intervencion manual");
         if (updated == 1) {

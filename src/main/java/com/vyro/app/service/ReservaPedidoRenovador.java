@@ -60,7 +60,9 @@ public class ReservaPedidoRenovador {
 
     private int renovarPedidoNuevaTxResultadoInterno(Integer pedidoId, Long outboxId, String claimToken) {
         if (outboxId != null && claimToken != null && outboxTxService != null) {
-            outboxTxService.assertPropiedad(outboxId, claimToken);
+            // Lock transaccional real de la fila outbox + validacion token dentro de la tx REQUIRES_NEW.
+            // Impide que otro worker reclame mientras se modifican reservas; si se perdio propiedad, rollback.
+            outboxTxService.asegurarPropiedadParaReserva(outboxId, claimToken);
         }
         if (pedidoId == null) return 0;
         Pedido pedido = pedidoRepo.findById(pedidoId).orElse(null);
@@ -73,9 +75,16 @@ public class ReservaPedidoRenovador {
             log.debug("Outbox {}: pedido {} en estado {} no se renueva", outboxId, pedidoId, estado);
             return 0;
         }
+        // Punto de extension protegido (no-op en produccion) para instrumentacion/pruebas
+        // dentro de la tx REQUIRES_NEW, con el lock de fila del outbox ya adquirido.
+        antesDeReservarPedidoEnTx(pedidoId, outboxId, claimToken);
         int reservadas = reservaService.reservarPedido(pedido);
         log.info("Outbox {}: pedido {} procesado (estado={}), pares reservados en esta pasada={}",
                 outboxId, pedidoId, estado, reservadas);
         return reservadas;
+    }
+
+    protected void antesDeReservarPedidoEnTx(Integer pedidoId, Long outboxId, String claimToken) {
+        // No-op por defecto.
     }
 }

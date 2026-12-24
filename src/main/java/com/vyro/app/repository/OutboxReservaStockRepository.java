@@ -1,6 +1,7 @@
 package com.vyro.app.repository;
 
 import com.vyro.app.entity.OutboxReservaStock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
@@ -65,6 +66,14 @@ public interface OutboxReservaStockRepository extends JpaRepository<OutboxReserv
 
     @Query("SELECT COUNT(o) FROM OutboxReservaStock o WHERE o.idOutbox=:id AND o.estado='EN_PROCESO' AND o.claimToken=:token")
     long countPropietario(@Param("id") Long id, @Param("token") String token);
+
+    /**
+     * Bloquea la fila outbox para serializar reserva de pedidos con la propiedad del worker.
+     * SELECT FOR UPDATE (nativo) para garantizar bloqueo real en PostgreSQL/H2.
+     */
+    @Query(value = "SELECT * FROM outbox_reserva_stock WHERE id_outbox=:id AND estado='EN_PROCESO' AND claim_token=:token FOR UPDATE",
+            nativeQuery = true)
+    Optional<OutboxReservaStock> findPropietarioForUpdate(@Param("id") Long id, @Param("token") String token);
 
     @Modifying(clearAutomatically = false, flushAutomatically = false)
     @Query("UPDATE OutboxReservaStock o SET o.estado='FALLIDO', o.updatedAt=:ahora, " +

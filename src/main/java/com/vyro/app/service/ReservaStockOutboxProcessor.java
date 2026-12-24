@@ -6,14 +6,17 @@ import com.vyro.app.repository.OutboxReservaStockRepository;
 import com.vyro.app.repository.PedidoRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
+import jakarta.annotation.PreDestroy;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -22,7 +25,7 @@ public class ReservaStockOutboxProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(ReservaStockOutboxProcessor.class);
     private static final int MAX_EVENTOS_POR_EJECUCION = 20;
-    private static final long LEASE_HEARTBEAT_SECONDS = 90L;
+    static final long LEASE_HEARTBEAT_SECONDS = 90L;
 
     public enum ResultadoOutbox {
         PROCESADO,
@@ -39,16 +42,18 @@ public class ReservaStockOutboxProcessor {
         public final int procesadosOk;
         public final int fallidos;
         public final int noReclamados;
+        public final int propiedadPerdida;
         public final int erroresReclamacion;
         public final int erroresProcesamiento;
         public final int agotadosMarcados;
         public ResumenLote(int encontrados, int reclamados, int procesadosOk, int fallidos, int noReclamados,
-                           int erroresReclamacion, int erroresProcesamiento, int agotadosMarcados) {
+                           int propiedadPerdida, int erroresReclamacion, int erroresProcesamiento, int agotadosMarcados) {
             this.encontrados = encontrados;
             this.reclamados = reclamados;
             this.procesadosOk = procesadosOk;
             this.fallidos = fallidos;
             this.noReclamados = noReclamados;
+            this.propiedadPerdida = propiedadPerdida;
             this.erroresReclamacion = erroresReclamacion;
             this.erroresProcesamiento = erroresProcesamiento;
             this.agotadosMarcados = agotadosMarcados;
@@ -60,6 +65,16 @@ public class ReservaStockOutboxProcessor {
     private final ReservaPedidoRenovador pedidoRenovador;
     private final PedidoRepository pedidoRepo;
 
+    @Value("${vyro.outbox.heartbeat-seconds:90}")
+    private long heartbeatSeconds = LEASE_HEARTBEAT_SECONDS;
+
+    // Pool compartido/controlado (evita crear hilos ilimitados por evento).
+    private final ScheduledExecutorService leaseHeartbeatPool = Executors.newScheduledThreadPool(2, r -> {
+        Thread t = new Thread(r, "outbox-lease-heartbeat");
+        t.setDaemon(true);
+        return t;
+    });
+
     public ReservaStockOutboxProcessor(OutboxReservaStockRepository outboxRepo,
                                        ReservaStockOutboxTxService txService,
                                        ReservaPedidoRenovador pedidoRenovador,
@@ -68,6 +83,11 @@ public class ReservaStockOutboxProcessor {
         this.txService = txService;
         this.pedidoRenovador = pedidoRenovador;
         this.pedidoRepo = pedidoRepo;
+    }
+
+    @PreDestroy
+    void shutdownHeartbeatPool() {
+        leaseHeartbeatPool.shutdownNow();
     }
 
     /** Procesa un evento outbox por id (llamado por listener AFTER_COMMIT o recuperacion). */
@@ -119,7 +139,7 @@ public class ReservaStockOutboxProcessor {
 
     public ResumenLote procesarPendientesDetallado(String origen) {
         LocalDateTime ahora = LocalDateTime.now();
-        LocalDateTime umbral = ahora.minusMinutes(ReservaStockOutboxTxService.LEASE_MINUTOS);
+        LocalDateTime umbral = ahora.minusMinutes(txService.getLeaseMinutos());
 
         // Marcar EN_PROCESO agotados con lease vencido como FALLIDO terminal (sin auto-reintento).
         int agotadosMarcados = 0;
@@ -137,7 +157,7 @@ public class ReservaStockOutboxProcessor {
         }
 
         ahora = LocalDateTime.now();
-        umbral = ahora.minusMinutes(ReservaStockOutboxTxService.LEASE_MINUTOS);
+        umbral = ahora.minusMinutes(txService.getLeaseMinutos());
         List<OutboxReservaStock> pendientes = outboxRepo.findPendientes(
                 ahora, umbral, ReservaStockOutboxTxService.MAX_INTENTOS,
                 PageRequest.of(0, MAX_EVENTOS_POR_EJECUCION));
@@ -146,6 +166,7 @@ public class ReservaStockOutboxProcessor {
         int procesadosOk = 0;
         int fallidos = 0;
         int noReclamados = 0;
+        int propiedadPerdida = 0;
         int erroresReclamacion = 0;
         int erroresProcesamiento = 0;
 
@@ -161,15 +182,17 @@ public class ReservaStockOutboxProcessor {
             switch (r) {
                 case PROCESADO -> { reclamados++; procesadosOk++; }
                 case FALLIDO -> { reclamados++; fallidos++; }
-                case PROPIEDAD_PERDIDA -> { reclamados++; fallidos++; }
+                case PROPIEDAD_PERDIDA -> { reclamados++; propiedadPerdida++; }
                 case ERROR_PROCESAMIENTO -> { reclamados++; erroresProcesamiento++; }
                 case ERROR_RECLAMACION -> erroresReclamacion++;
                 case NO_RECLAMADO -> noReclamados++;
             }
         }
-        log.info("Outbox lote origen={}: encontrados={}, reclamados={}, procesadosOk={}, fallidos={}, noReclamados={}, erroresReclamacion={}, erroresProcesamiento={}, agotadosMarcados={}",
-                origen, encontrados, reclamados, procesadosOk, fallidos, noReclamados, erroresReclamacion, erroresProcesamiento, agotadosMarcados);
-        return new ResumenLote(encontrados, reclamados, procesadosOk, fallidos, noReclamados, erroresReclamacion, erroresProcesamiento, agotadosMarcados);
+        // Invariantes: encontrados = reclamados + noReclamados + erroresReclamacion
+        //              reclamados = procesadosOk + fallidos + propiedadPerdida + erroresProcesamiento
+        log.info("Outbox lote origen={}: encontrados={}, reclamados={}, procesadosOk={}, fallidos={}, noReclamados={}, propiedadPerdida={}, erroresReclamacion={}, erroresProcesamiento={}, agotadosMarcados={}",
+                origen, encontrados, reclamados, procesadosOk, fallidos, noReclamados, propiedadPerdida, erroresReclamacion, erroresProcesamiento, agotadosMarcados);
+        return new ResumenLote(encontrados, reclamados, procesadosOk, fallidos, noReclamados, propiedadPerdida, erroresReclamacion, erroresProcesamiento, agotadosMarcados);
     }
 
     private ResultadoOutbox procesarEventoReclamado(OutboxReservaStock claimed, String origen) {
@@ -180,28 +203,43 @@ public class ReservaStockOutboxProcessor {
                 claimed.getTipoMovimiento(), claimed.getIntentos(), token, origen);
 
         AtomicBoolean ownershipLost = new AtomicBoolean(false);
-        ScheduledExecutorService leaseHeartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "outbox-lease-" + outboxId);
-            t.setDaemon(true);
-            return t;
-        });
+        AtomicBoolean finished = new AtomicBoolean(false);
+        final ScheduledFuture<?> heartbeatFuture;
         try {
-            // Heartbeat: renueva lease periodicamente mientras el worker vive.
-            // No se ejecuta inmediatamente ni si el procesamiento termina antes del delay.
-            leaseHeartbeat.scheduleAtFixedRate(() -> {
+            // Heartbeat compartido: renueva lease periodicamente mientras el worker vive.
+            // No renueva inmediatamente ni si el procesamiento termina antes del delay.
+            // Si la tx del pedido tiene lock de fila, se omite el UPDATE (sin esperas ni robo de propiedad).
+            heartbeatFuture = leaseHeartbeatPool.scheduleWithFixedDelay(() -> {
+                // Si una tx de pedido sostiene FOR UPDATE sobre la fila, no competir:
+                // esa tx refrescara el lease antes de liberar el bloqueo.
+                if (finished.get() || ownershipLost.get() || txService.estaFilaProtegida(outboxId)) return;
                 try {
                     boolean okLease = txService.renovarLease(outboxId, token);
                     if (!okLease) {
                         ownershipLost.set(true);
-                        log.warn("Lease outbox {} no renovado (propiedad perdida). Se detendra procesamiento. token={}", outboxId, token);
-                        leaseHeartbeat.shutdown();
+                        log.warn("Lease outbox {} no renovado (propiedad perdida/procesado). Se detendra procesamiento. token={}", outboxId, token);
                     }
                 } catch (Exception e) {
                     // No matar el heartbeat por error transitorio; siguiente intento reintentara.
                     log.warn("Error renovando lease outbox {} (token={}): {}", outboxId, token, safeMsg(e));
                 }
-            }, LEASE_HEARTBEAT_SECONDS, LEASE_HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+            }, heartbeatSeconds, heartbeatSeconds, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            // No se pudo programar heartbeat: continuar con proteccion transaccional por lock/token.
+            log.warn("No se pudo programar heartbeat de outbox {} (token={}); se continua con fencing transaccional: {}",
+                    outboxId, token, safeMsg(e));
+            return procesarEventoReclamadoConGuard(claimed, origen, ownershipLost, finished, null);
+        }
 
+        return procesarEventoReclamadoConGuard(claimed, origen, ownershipLost, finished, heartbeatFuture);
+    }
+
+    private ResultadoOutbox procesarEventoReclamadoConGuard(OutboxReservaStock claimed, String origen,
+                                                             AtomicBoolean ownershipLost, AtomicBoolean finished,
+                                                             ScheduledFuture<?> heartbeatFuture) {
+        Long outboxId = claimed.getIdOutbox();
+        String token = claimed.getClaimToken();
+        try {
             List<Integer> pedidoIds = pedidoRepo.findByEstadoNotInOrderByFechaPedidoAsc(
                             List.of("ENTREGADO", "CANCELADO"))
                     .stream()
@@ -211,22 +249,20 @@ public class ReservaStockOutboxProcessor {
 
             List<String> fallos = new ArrayList<>();
             int ok = 0;
-            for (int i = 0; i < pedidoIds.size(); i++) {
-                Integer pedidoId = pedidoIds.get(i);
-
-                if (ownershipLost.get() || !txService.esPropietario(outboxId, token)) {
+            for (Integer pedidoId : pedidoIds) {
+                if (finished.get() || ownershipLost.get() || !txService.esPropietario(outboxId, token)) {
                     ownershipLost.set(true);
                     log.warn("Se pierde propiedad del outbox {} antes de pedido {} (token={}); se aborta procesamiento seguro", outboxId, pedidoId, token);
                     return ResultadoOutbox.PROPIEDAD_PERDIDA;
                 }
 
                 try {
-                    // La verificacion de propiedad tambien ocurre dentro de la tx REQUIRES_NEW del pedido.
+                    // La verificacion de propiedad + lock de fila ocurre dentro de la tx REQUIRES_NEW del pedido.
                     pedidoRenovador.renovarPedidoNuevaTxResultado(pedidoId, outboxId, token);
                     ok++;
                 } catch (Exception e) {
                     // Si fallo por perdida de propiedad, no registrar como fallo de negocio del evento.
-                    if (ownershipLost.get() || isOwnershipLoss(e)) {
+                    if (ownershipLost.get() || isOwnershipLoss(e) || !txService.esPropietario(outboxId, token)) {
                         ownershipLost.set(true);
                         log.warn("Outbox {} perdio propiedad durante pedido {} (token={}); se aborta sin marcar con token ajeno", outboxId, pedidoId, token);
                         return ResultadoOutbox.PROPIEDAD_PERDIDA;
@@ -279,7 +315,10 @@ public class ReservaStockOutboxProcessor {
             }
             return ResultadoOutbox.ERROR_PROCESAMIENTO;
         } finally {
-            leaseHeartbeat.shutdownNow();
+            finished.set(true);
+            if (heartbeatFuture != null) {
+                heartbeatFuture.cancel(false); // no interrumpir si ya esta ejecutando; tx/DB decidiran
+            }
         }
     }
 

@@ -160,6 +160,11 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -ntp -Dtest=PostgresConcurrenciaIntegracionTest test
 
+      - name: Probar bloqueo de fila y heartbeat del Outbox contra PostgreSQL
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp -Dtest=PostgresOutboxHeartbeatConcurrenciaTest test
+
       - name: Detener aplicacion
         if: always()
         run: |

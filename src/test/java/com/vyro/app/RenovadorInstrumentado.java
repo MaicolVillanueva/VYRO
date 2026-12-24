@@ -20,6 +20,7 @@ public class RenovadorInstrumentado extends ReservaPedidoRenovador {
 
     public record Evento(Integer pedidoId, Long outboxId, String claimToken) {}
 
+    public volatile Consumer<Evento> antesDeNuevaTx;
     public volatile Consumer<Evento> antesDeReservar;
     public volatile Consumer<Evento> despuesDeTx;
 
@@ -39,6 +40,10 @@ public class RenovadorInstrumentado extends ReservaPedidoRenovador {
 
     @Override
     public int renovarPedidoNuevaTxResultado(Integer pedidoId, Long outboxId, String claimToken) {
+        Consumer<Evento> pre = antesDeNuevaTx;
+        if (pre != null) {
+            pre.accept(new Evento(pedidoId, outboxId, claimToken));
+        }
         int reservadas = super.renovarPedidoNuevaTxResultado(pedidoId, outboxId, claimToken);
         Consumer<Evento> hook = despuesDeTx;
         if (hook != null) {

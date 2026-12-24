@@ -163,6 +163,14 @@ final class OutboxPruebaFixture {
     record PedidoCtx(Integer pedidoId, Integer detalleId) {}
 
     PedidoCtx crearPedido(Usuario u, Integer varianteId, int cantidad) {
+        return crearPedido(u, varianteId, cantidad, null);
+    }
+
+    /**
+     * Crea un pedido; si se indica fechaPedido, la asigna (via reflexion, solo en tests)
+     * para controlar el orden de fecha_pedido en PostgreSQL con datos persistentes.
+     */
+    PedidoCtx crearPedido(Usuario u, Integer varianteId, int cantidad, LocalDateTime fechaPedido) {
         String s = suf();
         return tx.execute(status -> {
             Cliente c = new Cliente();
@@ -180,6 +188,15 @@ final class OutboxPruebaFixture {
             p.setUsuario(u);
             p.setEstado("CONFIRMADO");
             p.setEstadoAtencion("PENDIENTE_PRODUCCION");
+            if (fechaPedido != null) {
+                try {
+                    var campo = Pedido.class.getDeclaredField("fechaPedido");
+                    campo.setAccessible(true);
+                    campo.set(p, fechaPedido);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("No se pudo fijar fechaPedido en fixture de test", e);
+                }
+            }
             p.setSubtotal(new BigDecimal("40"));
             p.setTotal(new BigDecimal("40"));
             DetallePedido d = new DetallePedido();

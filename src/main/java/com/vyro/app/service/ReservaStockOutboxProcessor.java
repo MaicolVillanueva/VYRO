@@ -210,17 +210,34 @@ public class ReservaStockOutboxProcessor {
             // No renueva inmediatamente ni si el procesamiento termina antes del delay.
             // Si la tx del pedido tiene lock de fila, se omite el UPDATE (sin esperas ni robo de propiedad).
             heartbeatFuture = leaseHeartbeatPool.scheduleWithFixedDelay(() -> {
+                if (finished.get() || ownershipLost.get()) {
+                    return;
+                }
                 // Si una tx de pedido sostiene FOR UPDATE sobre la fila, no competir:
                 // esa tx refrescara el lease antes de liberar el bloqueo.
-                if (finished.get() || ownershipLost.get() || txService.estaFilaProtegida(outboxId)) return;
+                boolean filaProtegida = txService.estaFilaProtegida(outboxId);
+                if (finished.get() || ownershipLost.get()) {
+                    return;
+                }
+                if (filaProtegida) {
+                    observarHeartbeat(outboxId, token, true, false);
+                    return;
+                }
                 try {
                     boolean okLease = txService.renovarLease(outboxId, token);
+                    if (finished.get() || ownershipLost.get()) {
+                        return;
+                    }
+                    observarHeartbeat(outboxId, token, false, okLease);
                     if (!okLease) {
                         ownershipLost.set(true);
                         log.warn("Lease outbox {} no renovado (propiedad perdida/procesado). Se detendra procesamiento. token={}", outboxId, token);
                     }
                 } catch (Exception e) {
                     // No matar el heartbeat por error transitorio; siguiente intento reintentara.
+                    if (!finished.get() && !ownershipLost.get()) {
+                        observarHeartbeat(outboxId, token, false, false);
+                    }
                     log.warn("Error renovando lease outbox {} (token={}): {}", outboxId, token, safeMsg(e));
                 }
             }, heartbeatSeconds, heartbeatSeconds, TimeUnit.SECONDS);
@@ -320,6 +337,14 @@ public class ReservaStockOutboxProcessor {
                 heartbeatFuture.cancel(false); // no interrumpir si ya esta ejecutando; tx/DB decidiran
             }
         }
+    }
+
+    /**
+     * Hook de observabilidad (tests): se invoca en cada evaluacion del heartbeat.
+     * No altera el flujo productivo.
+     */
+    protected void observarHeartbeat(Long outboxId, String claimToken, boolean filaProtegida, boolean leaseRenovado) {
+        // no-op
     }
 
     private boolean isOwnershipLoss(Exception e) {

@@ -43,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @ActiveProfiles({"test", "ci"})
-@Import(RenovadorInstrumentado.Config.class)
+@Import({RenovadorInstrumentado.Config.class, ProcesadorOutboxInstrumentado.Config.class})
 @EnabledIfEnvironmentVariable(named = "SPRING_DATASOURCE_URL", matches = "jdbc:postgresql.*")
 @TestPropertySource(properties = {
         "vyro.outbox.lease-minutos=1",
@@ -60,6 +60,7 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
     @Autowired private PlatformTransactionManager txManager;
     @Autowired private ReservaService reservaService;
     @Autowired private ReservaStockOutboxProcessor outboxProcessor;
+    @Autowired private ProcesadorOutboxInstrumentado procInstrumentado;
     @Autowired private ReservaStockOutboxTxService outboxTxService;
     @Autowired private RenovadorInstrumentado renovador;
     @Autowired private OutboxReservaStockRepository outboxRepo;
@@ -83,6 +84,7 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
         renovador.antesDeNuevaTx = null;
         renovador.antesDeReservar = null;
         renovador.despuesDeTx = null;
+        procInstrumentado.limpiar();
         fx = new OutboxPruebaFixture(txManager, reservaService, rolRepo, usuarioRepo, clienteRepo,
                 modeloRepo, tallaRepo, colorRepo, varianteRepo, inventarioRepo, movimientoRepo,
                 pedidoRepo, outboxRepo);
@@ -93,6 +95,7 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
         renovador.antesDeNuevaTx = null;
         renovador.antesDeReservar = null;
         renovador.despuesDeTx = null;
+        procInstrumentado.limpiar();
     }
 
     @Test
@@ -106,6 +109,7 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
         CountDownLatch enLockA = new CountDownLatch(1);
         CountDownLatch liberarA = new CountDownLatch(1);
         CountDownLatch bVaAReclamar = new CountDownLatch(1);
+        CountDownLatch dosCiclosHeartbeatProtegido = new CountDownLatch(2);
         AtomicInteger pidA = new AtomicInteger(-1);
         AtomicBoolean primero = new AtomicBoolean(true);
         AtomicBoolean leaseVencidoInyectado = new AtomicBoolean(false);
@@ -113,6 +117,12 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
         AtomicLong instanteLiberacionA = new AtomicLong();
         AtomicLong instanteFinB = new AtomicLong();
         AtomicReference<Throwable> errorB = new AtomicReference<>();
+        AtomicReference<String> tokenA = new AtomicReference<>();
+        AtomicReference<LocalDateTime> lockedAtDentroDeTxA = new AtomicReference<>();
+        AtomicReference<LocalDateTime> updatedAtDentroDeTxA = new AtomicReference<>();
+        AtomicInteger heartbeatsProtegidosObservados = new AtomicInteger();
+        AtomicInteger heartbeatsRenovadosMientrasProtegido = new AtomicInteger();
+        AtomicInteger renovacionesExitosas = new AtomicInteger();
 
         // Carrera real de produccion: la version confirmada de la fila tiene lease vencido
         // cuando A inicia su tx REQUIRES_NEW. A toma FOR UPDATE y refrescara lockedAt al commit;
@@ -125,16 +135,38 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
 
         renovador.antesDeReservar = ev -> {
             if (!outboxId.equals(ev.outboxId()) || !primero.compareAndSet(true, false)) return;
+            tokenA.set(ev.claimToken());
             pidA.set(pidBackendActual());
             protegida.set(outboxTxService.estaFilaProtegida(outboxId));
+            // Dentro de la tx REQUIRES_NEW de A (con FOR UPDATE ya tomado): el lease se refresco.
+            OutboxReservaStock fila = outboxRepo.findById(outboxId).orElseThrow();
+            lockedAtDentroDeTxA.set(fila.getLockedAt());
+            updatedAtDentroDeTxA.set(fila.getUpdatedAt());
             enLockA.countDown();
             try {
                 // Barrera: A mantiene abierta la tx REQUIRES_NEW con FOR UPDATE hasta que
-                // la prueba confirme en PostgreSQL que B esta bloqueado esperando ese lock.
-                assertThat(liberarA.await(15, TimeUnit.SECONDS)).isTrue();
+                // la prueba confirme en PostgreSQL que B esta bloqueado esperando ese lock
+                // y que el heartbeat evaluo >= 2 ciclos detectando la fila protegida.
+                assertThat(liberarA.await(20, TimeUnit.SECONDS))
+                        .as("A debe ser liberado por la prueba tras verificar bloqueo y heartbeat").isTrue();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
+            }
+        };
+
+        // Observacion minima del heartbeat (sin alterar logica productiva): cuenta ciclos reales.
+        procInstrumentado.onHeartbeat = ev -> {
+            if (!outboxId.equals(ev.outboxId())) return;
+            if (ev.filaProtegida()) {
+                heartbeatsProtegidosObservados.incrementAndGet();
+                dosCiclosHeartbeatProtegido.countDown();
+            }
+            if (ev.filaProtegida() && ev.leaseRenovado()) {
+                heartbeatsRenovadosMientrasProtegido.incrementAndGet();
+            }
+            if (ev.leaseRenovado()) {
+                renovacionesExitosas.incrementAndGet();
             }
         };
 
@@ -164,6 +196,10 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
             assertThat(pidA.get()).as("se debe identificar el backend PostgreSQL de A").isPositive();
             assertThat(protegida).isTrue();
             assertThat(outboxTxService.estaFilaProtegida(outboxId)).isTrue();
+            assertThat(tokenA.get()).as("A debe conservar token propietario dentro de su tx").isNotBlank();
+            assertThat(lockedAtDentroDeTxA.get()).as("A refresco lockedAt dentro de su tx antes de liberar lock")
+                    .isNotNull().isAfter(LocalDateTime.now().minusSeconds(30));
+            assertThat(updatedAtDentroDeTxA.get()).as("A refresco updatedAt dentro de su tx").isNotNull();
             assertThat(bVaAReclamar.await(15, TimeUnit.SECONDS)).isTrue();
 
             // Verificacion real en PostgreSQL: B esperando lock, bloqueado por el backend de A.
@@ -182,6 +218,24 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
             assertThat(workerA.isDone()).as("A sigue reteniendo el lock").isFalse();
             assertThat(workerB.isDone()).as("B no puede avanzar mientras A retiene FOR UPDATE").isFalse();
 
+            // A debe permanecer procesando durante al menos 2 ciclos completos del heartbeat (1s).
+            assertThat(dosCiclosHeartbeatProtegido.await(10, TimeUnit.SECONDS))
+                    .as("el heartbeat debe evaluar >=2 ciclos mientras A mantiene la fila protegida").isTrue();
+            assertThat(heartbeatsProtegidosObservados.get())
+                    .as("deben observarse >=2 evaluaciones reales de heartbeat con fila protegida")
+                    .isGreaterThanOrEqualTo(2);
+            assertThat(heartbeatsRenovadosMientrasProtegido.get())
+                    .as("heartbeat no debe ejecutar renovacion UPDATE mientras la fila esta protegida por A")
+                    .isZero();
+
+            // Tras los ciclos, B sigue bloqueado y A sigue siendo propietario.
+            EsperaBloqueo esperaTrasCiclos = esperarBloqueoDeB(pidA.get(), 3_000);
+            assertThat(esperaTrasCiclos.waitEventType()).as("B sigue esperando lock tras 2 ciclos de heartbeat").isEqualTo("Lock");
+            assertThat(esperaTrasCiclos.blockingPids()).contains(String.valueOf(pidA.get()));
+            assertThat(workerA.isDone()).as("A sigue vivo tras 2 ciclos de heartbeat").isFalse();
+            assertThat(workerB.isDone()).as("B sigue bloqueado tras 2 ciclos de heartbeat").isFalse();
+            assertThat(outboxTxService.estaFilaProtegida(outboxId)).as("A conserva la proteccion de fila").isTrue();
+
             instanteLiberacionA.set(System.nanoTime());
             liberarA.countDown();
 
@@ -196,11 +250,26 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
             assertThat(fx.reservadoActivoDetalle(p.detalleId())).isEqualTo(5);
             OutboxReservaStock out = fx.outbox(outboxId);
             assertThat(out.getEstado()).isEqualTo("PROCESADO");
-            assertThat(out.getClaimToken()).isNull();
+            assertThat(out.getClaimToken()).as("claimToken limpiado al procesar").isNull();
+            assertThat(out.getLockedAt()).as("lockedAt limpiado al procesar").isNull();
+            assertThat(out.getLockedBy()).as("lockedBy limpiado al procesar").isNull();
             assertThat(out.getIntentos()).as("solo A reclamo el evento; B nunca obtuvo propiedad").isEqualTo(1);
-            assertThat(outboxTxService.marcarProcesado(outboxId, "token-inexistente-B")).isFalse();
+            assertThat(outboxTxService.marcarProcesado(outboxId, tokenA.get())).as("token de A ya no puede cerrar de nuevo").isFalse();
             assertThat(outboxTxService.estaFilaProtegida(outboxId)).isFalse();
             assertThat(transaccionesActivasEnPg()).isZero();
+
+            // No quedan tareas heartbeat activas para el evento finalizado: no hay renovaciones exitosas
+            // ni nuevas evaluaciones protegidas despues de cerrar/cancelar.
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(400));
+            int protegidasAlFinalizar = heartbeatsProtegidosObservados.get();
+            int renovacionesAlFinalizar = renovacionesExitosas.get();
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1500));
+            assertThat(heartbeatsProtegidosObservados.get())
+                    .as("sin evaluaciones protegidas nuevas tras finalizar/cancelar heartbeat")
+                    .isEqualTo(protegidasAlFinalizar);
+            assertThat(renovacionesExitosas.get())
+                    .as("sin renovaciones exitosas tras finalizar/cancelar heartbeat")
+                    .isEqualTo(renovacionesAlFinalizar);
         } finally {
             liberarA.countDown();
             pool.shutdownNow();
@@ -322,7 +391,7 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
         @SuppressWarnings("unchecked")
         List<Object[]> rows = entityManager.createNativeQuery(
                 "SELECT a.pid, a.state, a.wait_event_type, a.wait_event, pg_blocking_pids(a.pid)::text, " +
-                        "left(replace(a.query, E'\\n', ' '), 90) FROM pg_stat_activity a " +
+                        "left(replace(a.query, chr(10), ' '), 90) FROM pg_stat_activity a " +
                         "WHERE a.datname = current_database() ORDER BY a.pid").getResultList();
         return rows.stream().map(r -> java.util.Arrays.toString(r)).collect(java.util.stream.Collectors.joining(" | "));
     }
@@ -334,3 +403,4 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
         return ((Number) q.getSingleResult()).intValue();
     }
 }
+

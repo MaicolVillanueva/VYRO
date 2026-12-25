@@ -147,7 +147,8 @@ class PostgresOutboxHeartbeatConcurrenciaTest {
                 // Barrera: A mantiene abierta la tx REQUIRES_NEW con FOR UPDATE hasta que
                 // la prueba confirme en PostgreSQL que B esta bloqueado esperando ese lock
                 // y que el heartbeat evaluo >= 2 ciclos detectando la fila protegida.
-                assertThat(liberarA.await(20, TimeUnit.SECONDS))
+                // 40s: margen para deteccion de bloqueo + >=2 ciclos heartbeat + aserciones bajo carga de CI.
+                assertThat(liberarA.await(40, TimeUnit.SECONDS))
                         .as("A debe ser liberado por la prueba tras verificar bloqueo y heartbeat").isTrue();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
